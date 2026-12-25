@@ -3,7 +3,7 @@
 // turlanie w kulkę, wysoki skok z przykucnięcia, pływanie, obrażenia i powrót na bezpieczny grunt.
 G.Player = class {
   constructor(scene) {
-    this.rabbit = new G.Rabbit();
+    this.rabbit = new G.Rabbit({ hero: true });
     scene.add(this.rabbit.root);
     this.R = 0.42;
     this.pos = new THREE.Vector3();
@@ -23,13 +23,17 @@ G.Player = class {
     this.trail = []; this.trailT = 0;
     this.info = { ground: null, ceil: null, wall: null, groundN: new THREE.Vector3() };
 
-    const sm = new THREE.MeshBasicMaterial({ color: 0x3a2a40, transparent: true, opacity: 0.3, depthWrite: false });
-    this.shadow = new THREE.Mesh(new THREE.CircleGeometry(0.46, 28), sm);
+    // Miękka plamka pod łapkami: pokazuje, gdzie Tuptuś wyląduje.
+    const sm = G.gfx.blend(new THREE.ShaderMaterial({
+      uniforms: { uK: { value: 0.4 } },
+      vertexShader: 'varying vec2 vQ; void main() { vQ = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform float uK; varying vec2 vQ; void main() { float f = max(1.0 - dot(vQ, vQ), 0.0); gl_FragColor = vec4(0.012, 0.012, 0.03, f * sqrt(f) * uK); }',
+    }));
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.3), sm);
     this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.renderOrder = 1;
+    this.shadow.renderOrder = 8;
     this.shadow.layers.set(2);
     scene.add(this.shadow);
-
     this.rabbit.onStep = () => {
       if (!this.grounded) return;
       G.fx.dust(this.pos, 1);
@@ -53,6 +57,7 @@ G.Player = class {
     this.vel.set(0, 0, 0);
     this.safe.copy(this.pos);
     this.trail.length = 0;
+    G.gfx.cut();
     this.grounded = false;
     this.swimming = this.gliding = this.rolling = this.rollAir = this.crouching = this.longJump = false;
   }
@@ -284,6 +289,7 @@ G.Player = class {
       if (impact > 4) {
         this.rabbit.squash(Math.min(1, impact / 16));
         G.fx.ring(this.pos, Math.min(16, 4 + Math.floor(impact)));
+        G.fields.press(this.pos.x, this.pos.z, 0.6 + Math.min(0.9, impact * 0.05), 0.85);
         G.sfx.play('land');
       }
       if (impact > 15) {
@@ -365,6 +371,13 @@ G.Player = class {
     this.shadow.visible = !this.swimming && this.respawnT <= 0;
     this.shadow.position.set(this.pos.x, gy + 0.03, this.pos.z);
     this.shadow.scale.setScalar(Math.max(0.4, 1 - h * 0.07));
-    this.shadow.material.opacity = 0.32 * Math.max(0.3, 1 - h * 0.05);
+    this.shadow.material.uniforms.uK.value = 0.62 * Math.max(0.4, 1 - h * 0.05);
+    // Trawa kładzie się pod łapkami, a woda faluje podczas pływania.
+    if (this.swimming) {
+      if (spd > 0.6 || Math.random() < dt * 2) G.fields.drop(this.pos.x, this.pos.z, 0.34, -0.03 - Math.min(0.05, spd * 0.012));
+    } else if (h < 0.35) {
+      const r = this.rolling ? 0.62 : 0.5;
+      G.fields.press(this.pos.x, this.pos.z, r, 1 - h * 2, this.vel.x * 0.06, this.vel.z * 0.06);
+    }
   }
 };

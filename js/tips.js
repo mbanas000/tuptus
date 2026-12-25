@@ -1,9 +1,10 @@
 'use strict';
 // Karty z podpowiedziami ruchów: mała scena 3D w lewym dolnym rogu, w której Tuptuś pokazuje ruch w pętli.
 // Każda karta pojawia się raz na rozgrywkę, w miejscu, gdzie ruch jest potrzebny, i znika po kilku sekundach.
+// Scenkę rysuje ta sama karta graficzna i te same materiały co grę: najpierw do osobnego bufora,
+// potem na chwilę w róg głównego obrazu, skąd kopiujemy ją na kartę (gra i tak zaraz zarysuje cały ekran).
 G.tips = (() => {
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
-  const S = G.GEO;
   const P = G.PAL;
   const SHOW_TIME = 8;
   // Opisy to funkcje: plakietki zależą od sterowania (klawiatura albo przyciski dotykowe).
@@ -19,33 +20,39 @@ G.tips = (() => {
     qblock: { title: 'Bloki „?”', keys: () => `Uderz głową od spodu ${J()}`, dur: 2.5 },
   };
 
-  let renderer, scene, camera, rabbit, shadow, el, canvas;
+  let scene, stage, camera, rabbit, shadow, el, canvas, ctx, rt, mBg, mOut;
   let current = null, t = 0, showT = 0, hiding = false;
   const shown = new Set();
   const props = {};
-  const W = 236, H = 150;
+  const W = 344, H = 210;
+  const AT = V(3000, 500, 0); // z dala od map świata (cienie, światełka, trawa)
+
+  // Stałe, miękkie światło studyjne, żeby karta była czytelna także nocą.
+  const LIGHT = {
+    uSunDir: V(-0.5, 0.66, 0.56).normalize(), uSunCol: new THREE.Color(3.5, 2.55, 1.6),
+    uAmb0: new THREE.Color(0.52, 0.52, 0.66), uAmbX: V(-0.06, -0.02, 0.05), uAmbY: V(0.1, 0.13, 0.2), uAmbYY: V(0, 0, 0), uAmbZ: V(0, 0, 0),
+    uSkyTop: new THREE.Color(0.5, 0.62, 0.95), uSkyHor: new THREE.Color(1.2, 0.85, 0.65),
+    uFogP: new THREE.Vector4(0, 0.1, 0, 0), uCloud: new THREE.Vector4(0, 0, 0.011, 0), uFx: new THREE.Vector4(0, 0, 1, 0),
+  };
 
   // ---------- Małe rekwizyty ----------
+  const add = (o) => { stage.add(o); return o; };
+  const solid = (geo) => add(new THREE.Mesh(geo, G.sharedMat('solidDyn')));
   function ledge(x0, x1, top) {
-    const g = new THREE.Group();
-    const w = x1 - x0, cx = (x0 + x1) / 2;
-    G.part(g, new ADDONS.RoundedBoxGeometry(w, top + 0.6, 1.4, 3, 0.14), G.mat(P.dirt, { rough: 0.9 }), cx, (top - 0.6) / 2, 0);
-    G.part(g, new ADDONS.RoundedBoxGeometry(w + 0.1, 0.24, 1.5, 3, 0.11), G.mat(P.grass, { rough: 0.85 }), cx, top - 0.1, 0);
-    scene.add(g);
+    const w = x1 - x0, cx = (x0 + x1) / 2, R = G.u.rand;
+    const g = add(G.model((B) => {
+      G.props.block(B, 0, 0, w, 1.7, 0, { bottom: -3.4, collider: false, dyn: true, seed: 3 + Math.round(w * 3) });
+      for (let i = 0; i < w * 9; i++) G.plants.tuft(B, R(-0.48, 0.48) * w, 0, R(-0.8, -0.1), R(0.13, 0.3), 5);
+      for (let i = 0; i < w * 5; i++) G.plants.tuft(B, R(-0.48, 0.48) * w, 0, R(0.35, 0.82), R(0.08, 0.16), 5);
+      for (let i = 0; i < w * 0.9; i++) G.plants.flower(B, R(-0.45, 0.45) * w, 0, R(-0.8, -0.45), G.u.pick([P.flowerWhite, P.flowerPink, P.flowerYellow, P.flowerBlue]), R(0.8, 1.05));
+    }));
+    g.position.set(cx, top, 0);
     return g;
   }
-  function potMesh() {
-    const g = new THREE.Group();
-    G.part(g, S.sphereHi, G.charMat(0xd9824f, 0.6), 0, 0.38, 0, 0.4, 0.38, 0.4);
-    G.part(g, S.cyl, G.charMat(0xd9824f, 0.6), 0, 0.74, 0, 0.2, 0.18, 0.2);
-    G.part(g, new THREE.TorusGeometry(0.22, 0.06, 10, 24), G.charMat(0xe89a66, 0.55), 0, 0.84, 0, 1, 1, 1, Math.PI / 2, 0, 0);
-    G.part(g, new THREE.TorusGeometry(0.395, 0.035, 8, 32), G.charMat(0xf3dcc0, 0.6), 0, 0.43, 0, 1, 1, 1, Math.PI / 2, 0, 0);
-    return g;
-  }
-  function shards(color) {
+  function shards(colors) {
     const list = [];
-    for (let i = 0; i < 8; i++) {
-      const m = G.part(scene, new ADDONS.RoundedBoxGeometry(0.16, 0.06, 0.12, 1, 0.02), G.charMat(color, 0.6));
+    for (let i = 0; i < 9; i++) {
+      const m = G.part(stage, new ADDONS.RoundedBoxGeometry(0.17, 0.05, 0.13, 1, 0.02), G.mat(colors[i % colors.length], { rough: 0.35 }));
       m.visible = false;
       list.push({ m, v: V(), spin: V() });
     }
@@ -69,50 +76,32 @@ G.tips = (() => {
       if (s.m.position.y < 0.03) { s.m.position.y = 0.03; s.v.set(s.v.x * 0.5, 0, s.v.z * 0.5); s.spin.multiplyScalar(0.5); }
     }
   }
-  function starMesh() {
-    const sh = new THREE.Shape();
-    for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? 0.36 : 0.17, a = (i / 10) * Math.PI * 2 + Math.PI / 2;
-      i === 0 ? sh.moveTo(Math.cos(a) * r, Math.sin(a) * r) : sh.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    }
-    const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 3 });
-    geo.center();
-    const m = new THREE.Mesh(geo, G.mat(P.star, { rough: 0.35, emissive: 0xffb000, ei: 0.55 }));
-    scene.add(m);
-    return m;
-  }
-  function qblockMesh() {
-    const tex = G.tex.canvas(128, 128, (g, w) => {
-      g.fillStyle = '#ffbe2e'; g.fillRect(0, 0, w, w);
-      g.fillStyle = '#ffd45e'; g.fillRect(8, 8, w - 16, w - 16);
-      g.font = '800 96px "Baloo 2", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.lineWidth = 12; g.strokeStyle = '#e8931c'; g.strokeText('?', w / 2, w / 2 + 6);
-      g.fillStyle = '#ffffff'; g.fillText('?', w / 2, w / 2 + 6);
-    });
-    const m = new THREE.Mesh(new ADDONS.RoundedBoxGeometry(0.95, 0.95, 0.95, 4, 0.16), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55 }));
-    scene.add(m);
-    return m;
-  }
+  const starMesh = () => add(new THREE.Mesh(G.ent.getStarGeo(), G.ent.starMat()));
 
-  // Każda karta buduje swoją małą dioramę.
+  // Każda karta buduje swoją małą dioramę. Geometrie wspólne z grą (gwiazdka, dzbanek, blok) zostają.
+  let own = [];
   function build(id) {
     for (const key of Object.keys(props)) delete props[key];
-    for (let i = scene.children.length - 1; i >= 0; i--) {
-      const o = scene.children[i];
-      if (o.userData.keep) continue;
-      scene.remove(o);
-      o.traverse((c) => { if (c.isMesh && !Object.values(S).includes(c.geometry)) c.geometry.dispose(); });
-    }
-    if (id === 'glide') { ledge(-3.4, -1.1, 1.3); ledge(1.5, 3.4, 0.5); }
-    else if (id === 'longjump') { ledge(-3.4, -0.5, 0.6); ledge(1.4, 3.4, 0.6); }
-    else ledge(-3.4, 3.4, 0);
+    for (const o of [...stage.children]) if (!o.userData.keep) stage.remove(o);
+    for (const g of own) g.dispose();
+    own = [];
+    const L = (...a) => ledge(...a).children.forEach((m) => own.push(m.geometry));
+    if (id === 'glide') { L(-4.8, -1.1, 1.3); L(1.5, 4.8, 0.5); }
+    else if (id === 'longjump') { L(-4.8, -0.5, 0.6); L(1.4, 4.8, 0.6); }
+    else L(-4.8, 4.8, 0);
     if (id === 'highjump') { props.star = starMesh(); props.star.position.set(0.2, 2.45, 0); }
     if (id === 'roll' || id === 'smash') {
-      props.pot = potMesh(); props.pot.position.set(id === 'roll' ? 1.2 : 0.4, 0, 0); scene.add(props.pot);
-      props.shards = shards(0xd9824f);
+      const look = G.treasure.POTS[1];
+      const geo = G.treasure.potGeo(look);
+      own.push(geo);
+      props.pot = solid(geo); props.pot.position.set(id === 'roll' ? 1.2 : 0.4, 0, 0);
+      props.shards = shards(look.shards);
+      props.shards.forEach((s) => own.push(s.m.geometry));
     }
     if (id === 'qblock') {
-      props.block = qblockMesh(); props.block.position.set(0.2, 2.15, 0);
+      const geo = G.ent.blockGeo(true);
+      own.push(geo);
+      props.block = solid(geo); props.block.position.set(0.2, 2.15, 0);
       props.star = starMesh(); props.star.visible = false;
     }
   }
@@ -125,7 +114,7 @@ G.tips = (() => {
   // ---------- Choreografie: położenie i tryb animacji królika w czasie pętli ----------
   const arc = (a, b, h, k01) => a + (b - a) * k01 + Math.sin(Math.PI * k01) * h;
   function pose(id, tt, dt) {
-    const r = { x: 0, y: 0, yaw: Math.PI / 2, mode: 'idle', speed: 0, vy: 0, flip: 0, charged: false };
+    const r = { x: 0, y: 0, yaw: 1.22, mode: 'idle', speed: 0, vy: 0, flip: 0, charged: false };
     if (id === 'highjump') {
       r.x = 0.2; r.yaw = 0.35;
       if (tt < 0.25) r.mode = 'idle';
@@ -140,6 +129,7 @@ G.tips = (() => {
       props.star.visible = !(tt > 1.45 && tt < 2.6);
       if (tt > 1.45 && tt - dt <= 1.45) G.sfx.play('star');
     } else if (id === 'glide') {
+      r.yaw = 0.95; // lekko do widza, żeby było widać uszy rozłożone jak skrzydła
       if (tt < 0.4) { r.x = -3.0 + tt * 4.2; r.y = 1.3; r.mode = 'run'; r.speed = 4.2; }
       else {
         // Wybicie, szybowanie nad przepaścią i lądowanie na drugim brzegu (x ≈ 1.78).
@@ -171,7 +161,7 @@ G.tips = (() => {
       props.block.position.y = 2.15 + (hit > 0 && hit < 0.2 ? Math.sin((hit / 0.2) * Math.PI) * 0.25 : 0);
       if (hit > 0 && hit < 1.0) {
         props.star.visible = true;
-        props.star.position.set(0.2, 2.8 + Math.min(1, hit * 3) * 0.7, 0);
+        props.star.position.set(0.2, 2.7 + Math.min(1, hit * 3) * 0.55, 0);
         props.star.rotation.y += dt * 8;
         props.star.scale.setScalar(1 - Math.max(0, hit - 0.6) * 2.5);
       } else props.star.visible = false;
@@ -180,30 +170,66 @@ G.tips = (() => {
     return r;
   }
 
+  // ---------- Rysowanie scenki ----------
+  function draw() {
+    const R = G.gfx.renderer, U = G.gfx.U, game = R.domElement, pr = R.getPixelRatio();
+    const keep = {};
+    LIGHT.uFx.x = U.uFx.value.x;
+    for (const k in LIGHT) { keep[k] = U[k].value; U[k].value = LIGHT[k]; }
+    G.gfx.pass(mBg, rt);
+    R.clear(false, true, false);
+    R.render(scene, camera);
+    for (const k in LIGHT) U[k].value = keep[k];
+    // Na małym ekranie główny obraz może być niższy niż scenka – wtedy kopiujemy ją pomniejszoną.
+    const k = Math.min(1, game.width / W, game.height / H), w = Math.floor(W * k), h = Math.floor(H * k);
+    R.setRenderTarget(null);
+    R.setViewport(0, 0, w / pr, h / pr);
+    G.gfx.pass(mOut, null);
+    ctx.drawImage(game, 0, game.height - h, w, h, 0, 0, W, H);
+    R.setViewport(0, 0, window.innerWidth, window.innerHeight);
+  }
+
   return {
     init() {
       el = document.getElementById('tipcard');
       canvas = document.getElementById('tip-canvas');
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(W, H, false);
-      renderer.setClearColor(0x000000, 0);
-      renderer.toneMapping = THREE.NeutralToneMapping;
+      canvas.width = W; canvas.height = H;
+      ctx = canvas.getContext('2d', { alpha: false });
       scene = new THREE.Scene();
-      const hemi = new THREE.HemisphereLight(0xdfeaff, 0xb59570, 1.6);
-      const sun = new THREE.DirectionalLight(0xffe2bf, 2.6);
-      sun.position.set(-2, 5, 4);
-      for (const o of [hemi, sun]) { o.userData.keep = true; scene.add(o); }
+      stage = new THREE.Group();
+      stage.position.copy(AT);
+      scene.add(stage);
       camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
-      camera.position.set(0, 1.85, 7.0);
-      camera.lookAt(0, 1.2, 0);
-      rabbit = new G.Rabbit();
+      camera.layers.enable(2);
+      camera.position.set(AT.x, AT.y + 2.2, AT.z + 8.2);
+      camera.lookAt(AT.x, AT.y + 1.5, AT.z);
+      rabbit = new G.Rabbit({ shadow: false });
       rabbit.root.userData.keep = true;
-      scene.add(rabbit.root);
-      shadow = new THREE.Mesh(new THREE.CircleGeometry(0.46, 24), new THREE.MeshBasicMaterial({ color: 0x3a2a40, transparent: true, opacity: 0.25, depthWrite: false }));
+      stage.add(rabbit.root);
+      shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25), G.gfx.blend(new THREE.ShaderMaterial({
+        vertexShader: 'varying vec2 vQ; void main() { vQ = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'varying vec2 vQ; void main() { float f = max(1.0 - dot(vQ, vQ), 0.0); gl_FragColor = vec4(0.012, 0.014, 0.03, f * sqrt(f) * 0.62); }',
+      })));
       shadow.rotation.x = -Math.PI / 2;
       shadow.userData.keep = true;
-      scene.add(shadow);
+      stage.add(shadow);
+      rt = G.gfx.RT(W, H, { depthBuffer: true, samples: 4 });
+      // Tło: miękkie niebo z pagórkami.
+      mBg = G.gfx.fsMat({}, `varying vec2 vUv;
+        void main() {
+          vec2 p = vUv; vec3 c = mix(vec3(1.35, 0.92, 0.66), vec3(0.42, 0.62, 1.05), smoothstep(0.25, 0.95, p.y));
+          c += vec3(0.55, 0.32, 0.16) * exp(-dot((p - vec2(0.16, 0.6)) * vec2(1.6, 1.0), (p - vec2(0.16, 0.6)) * vec2(1.6, 1.0)) * 9.0);
+          float a = 0.36 + 0.05 * sin(p.x * 5.0 + 0.6) + 0.02 * sin(p.x * 13.0), b = 0.27 + 0.045 * sin(p.x * 7.0 + 2.4) + 0.015 * sin(p.x * 17.0);
+          c = mix(c, vec3(0.52, 0.62, 0.60), smoothstep(0.012, -0.012, p.y - a)); c = mix(c, vec3(0.34, 0.50, 0.30), smoothstep(0.012, -0.012, p.y - b));
+          gl_FragColor = vec4(c * 0.95, 1.0);
+        }`);
+      mOut = G.gfx.fsMat({ t: { value: rt.texture } }, `uniform sampler2D t; varying vec2 vUv;
+        void main() {
+          vec3 x = texture2D(t, vUv).rgb * 0.82, c = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+          c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.12);
+          vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * 0.35;
+          gl_FragColor = vec4(mix(12.92 * c, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)), 1.0);
+        }`);
     },
     // Zwraca true, jeśli karta się pojawiła.
     show(id) {
@@ -240,11 +266,14 @@ G.tips = (() => {
       rabbit.update(dt, { mode: r.mode, speed: r.speed, vy: r.vy, flip: r.flip, charged: r.charged, noIdle: true });
       const ground = current === 'glide' ? (r.x < -1.1 ? 1.3 : r.x > 1.5 ? 0.5 : -5) : current === 'longjump' ? (r.x < -0.5 || r.x > 1.4 ? 0.6 : -5) : 0;
       shadow.visible = ground > -1;
-      shadow.position.set(r.x, ground + 0.02, 0);
+      shadow.position.set(r.x, ground + 0.03, 0);
       shadow.scale.setScalar(Math.max(0.4, 1 - (r.y - ground) * 0.2));
       if (props.shards) updateShards(props.shards, dt);
-      renderer.render(scene, camera);
+      draw();
     },
+    // Materiały scenki można skompilować zawczasu, za ekranem ładowania.
+    get scene() { return scene; },
+    get camera() { return camera; },
     get active() { return current; },
   };
 })();

@@ -27,162 +27,154 @@ const HOP = {
 
 G.Rabbit = class {
   constructor(o = {}) {
-    const P = G.PAL;
-    const S = G.GEO;
-    const BG = G.bunnyGeo;
+    const P = G.PAL, S = G.GEO, BG = G.bunnyGeo;
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
+    const grp = (parent, x = 0, y = 0, z = 0) => { const g = new THREE.Object3D(); g.position.set(x, y, z); parent.add(g); return g; };
     this.root = new THREE.Group();
-    this.pivot = new THREE.Group();
-    this.pivot.position.y = 0.42;
-    this.root.add(this.pivot);
-    if (o.scale) this.root.scale.setScalar(o.scale);
+    this.pivot = grp(this.root, 0, 0.42, 0);
+    const K = (this.kit = new G.fur.Kit());
 
-    const bodyC = o.body ?? P.bunny;
-    const accC = o.accent ?? P.bunnyGray;
-    const pinkC = o.pink ?? P.bunnyPink;
-    const mb = G.furMat(new THREE.Color(bodyC).multiplyScalar(0.93).getHex());
-    const ma = G.furMat(accC, 0.85);
-    const mf = G.furMat(new THREE.Color(bodyC).lerp(new THREE.Color(0xffffff), 0.3).getHex());
-    const padM = G.charMat(P.bunnyPad, 0.6);
-    const noseM = G.charMat(P.bunnyNose, 0.4);
-    const irisC = new THREE.Color(o.iris ?? P.bunnyIris);
-    const darkM = G.mat(0x20140e, { rough: 0.15 });
-    const irisM = G.mat(irisC.getHex(), { rough: 0.18 });
-    const irisL = G.mat(irisC.clone().lerp(new THREE.Color(0xffe2a8), 0.45).getHex(), { rough: 0.2, emissive: irisC.getHex(), ei: 0.25 });
-    const pupilM = G.mat(0x0e0806, { rough: 0.12 });
-    const shineM = G.mat(0xffffff, { rough: 0.3, emissive: 0xffffff, ei: 0.6 });
-    const lineM = G.mat(0x3a2418, { rough: 0.35 });
-    const noShadow = (m) => { m.castShadow = false; return m; };
+    // ---------- Kolory futra ----------
+    const WARM = new THREE.Color(0.85, 0.78, 0.67), bodyC = new THREE.Color(o.body ?? P.bunny).multiply(WARM), accC = new THREE.Color(o.accent ?? P.bunnyGray).multiplyScalar(0.92);
+    const pinkC = new THREE.Color(o.pink ?? P.bunnyPink), padC = new THREE.Color(P.bunnyPad).multiplyScalar(0.9);
+    const back = bodyC.clone().multiplyScalar(0.8).lerp(accC, 0.1), belly = bodyC.clone().lerp(new THREE.Color(0xffffff), 0.38).multiplyScalar(0.98);
+    const DARK = 0x3a2418, sm = G.terrain.smooth, _c = new THREE.Color(), tmp = V();
 
-    // ---------- Jedna bryła ciała z kośćmi (tułów + głowa) ----------
-    this.bodyG = new THREE.Group();
-    this.pivot.add(this.bodyG);
-    this.body = new THREE.SkinnedMesh(BG.coloredBody(bodyC), G.furMat(0xffffff, 0.8, true));
-    this.body.castShadow = this.body.receiveShadow = true;
-    const bRoot = new THREE.Bone();
-    const bHead = new THREE.Bone();
-    bHead.position.copy(BG.NECK);
-    bRoot.add(bHead);
-    this.body.add(bRoot);
-    this.bodyG.add(this.body);
+    // ---------- Szkielet: tułów i głowa ----------
+    this.bodyG = grp(this.pivot);
+    const bRoot = grp(this.bodyG);
+    const bHead = grp(bRoot, BG.NECK.x, BG.NECK.y, BG.NECK.z);
     this.headBone = bHead;
     // Układ „środka głowy” (na akcesoria przyjaciół).
-    this.headG = new THREE.Group();
-    this.headG.position.copy(BG.HEAD).sub(BG.NECK);
-    bHead.add(this.headG);
+    this.headG = grp(bHead, BG.HEAD.x - BG.NECK.x, BG.HEAD.y - BG.NECK.y, BG.HEAD.z - BG.NECK.z);
 
     // Przyklejanie elementów do powierzchni głowy (pozycja + normalna z funkcji kształtu).
     const Z = V(0, 0, 1);
-    const onSurf = (dir, from = BG.HEAD) => {
-      const s = BG.surf(from, dir);
-      return { p: s.p.clone().sub(BG.NECK), n: s.n.clone() };
-    };
-    const place = (obj, s, inset = 0) => {
-      obj.position.copy(s.p).addScaledVector(s.n, -inset);
-      obj.quaternion.setFromUnitVectors(Z, s.n);
-      bHead.add(obj);
-      return obj;
-    };
+    const onSurf = (dir, from = BG.HEAD) => { const s = BG.surf(from, dir); return { p: s.p.clone().sub(BG.NECK), n: s.n.clone() }; };
+    const place = (s, inset = 0) => { const g = grp(bHead); g.position.copy(s.p).addScaledVector(s.n, -inset); g.quaternion.setFromUnitVectors(Z, s.n); return g; };
 
-    // Oczy: duże, z tęczówką, źrenicą i dwoma błyskami; łuki radości ∩ i zamknięte ∪.
-    const arcGeo = new THREE.TorusGeometry(0.058, 0.016, 6, 16, Math.PI);
+    // Oczy: szklista kopułka (tęczówkę, źrenicę i błyski maluje shader); łuki radości ∩ i zamknięte ∪.
+    const arcGeo = new THREE.TorusGeometry(0.065, 0.015, 8, 18, Math.PI);
+    const eyeS = onSurf(V(0.44, 0.2, 0.88));
     this.eyes = [-1, 1].map((s) => {
-      const g = place(new THREE.Group(), onSurf(V(s * 0.44, 0.2, 0.88)), 0.03);
-      const open = new THREE.Group();
-      g.add(open);
-      noShadow(G.part(open, S.sphereMid, darkM, 0, 0, 0, 0.074, 0.094, 0.045));
-      noShadow(G.part(open, S.sphereMid, irisM, 0, -0.012, 0.02, 0.06, 0.074, 0.032));
-      noShadow(G.part(open, S.sphereMid, irisL, 0, -0.04, 0.03, 0.044, 0.034, 0.024));
-      noShadow(G.part(open, S.sphereMid, pupilM, 0, -0.006, 0.036, 0.032, 0.044, 0.02));
-      noShadow(G.part(open, S.sphereLow, shineM, 0.024, 0.036, 0.05, 0.022));
-      noShadow(G.part(open, S.sphereLow, shineM, -0.022, -0.036, 0.05, 0.011));
-      const happy = G.part(g, arcGeo, lineM, 0, -0.01, 0.035);
-      const closed = G.part(g, arcGeo, lineM, 0, 0.02, 0.035, 1, 1, 1, 0, 0, Math.PI);
-      happy.visible = closed.visible = false;
-      return { g, open, happy, closed };
+      const g = place(onSurf(V(s * 0.44, 0.2, 0.88)), 0.03);
+      const open = grp(g), happy = grp(g, 0, -0.01, 0.036), closed = grp(g, 0, 0.02, 0.036);
+      K.part('face', open, S.sphereMid, { col: 0x000000, eye: true }, 0, 0, 0, 0.09, 0.112, 0.056);
+      K.part('face', happy, arcGeo, { col: DARK, rough: 0.4 });
+      K.part('face', closed, arcGeo, { col: DARK, rough: 0.4 }, 0, 0, 0, 1, 1, 1, 0, 0, Math.PI);
+      return { g, open, happy, closed, on: true, big: 1 };
     });
+    const eyeP = this.eyes.map((e) => e.g.position.clone().add(BG.NECK));
 
-    // Różowy nosek nad rowkiem pyszczka (grupa, żeby mógł się ruszać).
-    this.nose = place(new THREE.Group(), onSurf(V(0, 0.55, 0.85), BG.MUZZLE), 0.008);
-    G.part(this.nose, S.sphereMid, noseM, 0, 0, 0, 0.036, 0.025, 0.022);
-    noShadow(G.part(this.nose, S.sphereLow, shineM, 0.011, 0.008, 0.017, 0.008));
+    // Różowy nosek nad rowkiem pyszczka (osobny węzeł, żeby mógł się ruszać).
+    const nS = onSurf(V(0, 0.55, 0.85), BG.MUZZLE);
+    this.nose = place(nS, 0.006);
+    K.part('face', this.nose, S.sphereMid, { col: P.bunnyNose, rough: 0.28 }, 0, 0.003, 0, 0.038, 0.024, 0.022);
+    K.part('face', this.nose, S.sphereLow, { col: P.bunnyNose, rough: 0.28 }, 0, -0.012, 0, 0.018, 0.018, 0.018);
+    K.part('face', this.nose, S.sphereLow, { col: 0xffffff, rough: 0.2 }, 0.012, 0.011, 0.016, 0.0085, 0.006, 0.006);
 
     // Usta: kreska spod noska i dwa łuki – królicza warga w kształcie „Y”.
-    this.mouthG = place(new THREE.Group(), onSurf(V(0, -0.12, 1), BG.MUZZLE), -0.002);
-    const lipGeo = new THREE.TorusGeometry(0.026, 0.0075, 6, 14, Math.PI);
-    this.mouth = {
-      line: noShadow(G.part(this.mouthG, S.cylLow, lineM, 0, 0.016, 0.003, 0.0065, 0.04, 0.0065)),
-      lipL: noShadow(G.part(this.mouthG, lipGeo, lineM, -0.025, -0.004, 0.002, 1, 1, 1, 0, 0, Math.PI)),
-      lipR: noShadow(G.part(this.mouthG, lipGeo, lineM, 0.025, -0.004, 0.002, 1, 1, 1, 0, 0, Math.PI)),
-      o: noShadow(G.part(this.mouthG, S.sphereMid, lineM, 0, -0.03, 0.004, 0.022, 0.028, 0.012)),
-    };
-    if (o.blush) {
-      for (const s of [-1, 1]) {
-        const b = place(new THREE.Group(), onSurf(V(s * 0.8, -0.25, 0.6)), 0.01);
-        noShadow(G.part(b, S.sphereLow, G.charMat(0xf7a9b8, 0.9), 0, 0, 0, 0.06, 0.035, 0.02));
-      }
-    }
+    const mS = onSurf(V(0, -0.12, 1), BG.MUZZLE);
+    this.mouthG = place(mS, -0.006);
+    const lipGeo = new THREE.TorusGeometry(0.026, 0.0068, 6, 16, Math.PI), line = { col: DARK, rough: 0.45 };
+    const lip = (x) => { const g = grp(this.mouthG, x, -0.004, 0.002); K.part('face', g, lipGeo, line); return g; };
+    this.mouth = { lipL: lip(-0.025), lipR: lip(0.025), o: grp(this.mouthG, 0, -0.03, 0.004) };
+    K.part('face', this.mouthG, S.cylLow, line, 0, 0.018, 0.003, 0.006, 0.042, 0.006);
+    K.part('face', this.mouth.o, S.sphereMid, { col: 0x5a2230, rough: 0.5 });
+    // Wąsiki.
+    const wh = new THREE.CylinderGeometry(0.0006, 0.0022, 0.27, 4, 1);
+    wh.translate(0, 0.135, 0);
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) K.part('face', this.mouthG, wh, { col: 0xfff6ea, rough: 0.6 }, s * 0.085, 0.012 - i * 0.016, -0.03, 1, 1, 1, 0.35 - i * 0.02, 0, -s * (1.28 + i * 0.2));
+    if (o.blush) for (const s of [-1, 1]) K.part('face', place(onSurf(V(s * 0.8, -0.25, 0.6)), -0.012), S.sphereLow, { col: 0xf7a0b0, rough: 0.9 }, 0, 0, 0, 0.05, 0.03, 0.012);
+
+    // ---------- Futro: ciało ----------
+    const noseP = nS.p.clone().add(BG.NECK), mouthP = mS.p.clone().add(BG.NECK), body = BG.body(), shade = body.attributes.shade, off = V(0, 0.42, 0);
+    K.part('fur', this.bodyG, body, {
+      bones: [bRoot, bHead],
+      col: (i, p) => {
+        tmp.copy(p).sub(off);
+        _c.copy(back).lerp(belly, shade.getX(i));
+        // Karmelowy grzbiet i zadek, czubek głowy przechodzący w uszy, jaśniejsze obwódki oczu.
+        _c.lerp(accC, 0.66 * sm(-0.26, 0.2, tmp.y) * sm(0.06, -0.42, tmp.z) + 0.42 * sm(0.34, 0.5, tmp.y) * sm(0.5, 0.2, tmp.z));
+        const e = Math.min(tmp.distanceTo(eyeP[0]), tmp.distanceTo(eyeP[1]));
+        return _c.lerp(belly, 0.75 * sm(0.22, 0.12, e));
+      },
+      // Cień pod brzuszkiem i w fałdzie między głową a tułowiem.
+      ao: (i, p, n) => {
+        tmp.copy(p).sub(off);
+        const f = (tmp.z - 0.1 + 0.36 * tmp.y) / 0.095;
+        return (1 - 0.45 * sm(0.1, -0.95, n.y)) * (1 - 0.42 * Math.exp(-f * f));
+      },
+      len: (i, p) => {
+        tmp.copy(p).sub(off);
+        const e = Math.min(tmp.distanceTo(eyeP[0]), tmp.distanceTo(eyeP[1])), m = Math.min(tmp.distanceTo(noseP), tmp.distanceTo(mouthP) * 0.9);
+        const chest = sm(-0.02, 0.2, tmp.z) * sm(0.05, -0.12, tmp.y);
+        const cheek = sm(0.2, 0.32, Math.abs(tmp.x)) * sm(0.05, 0.25, tmp.z);
+        return (0.046 + 0.02 * chest + 0.012 * cheek - 0.014 * sm(0.3, 0.45, tmp.y)) * (0.05 + 0.95 * sm(0.1, 0.215, e)) * (0.1 + 0.9 * sm(0.04, 0.25, m));
+      },
+    });
 
     // Uszy: miseczki z grubszym brzegiem, dwa segmenty (nasada + koniuszek na osobnej kości).
+    const earG = BG.ear(0xffffff, 0xffffff), pinkA = earG.attributes.pink, inner = pinkC.clone().multiplyScalar(0.92);
     this.ears = [-1, 1].map((s) => {
       const es = onSurf(V(s * 0.42, 1, -0.22));
-      const pv = new THREE.Group();
+      const pv = grp(bHead);
       pv.position.copy(es.p).addScaledVector(es.n, -0.05);
-      bHead.add(pv);
-      const mesh = new THREE.SkinnedMesh(BG.ear(accC, pinkC), G.furMat(0xffffff, 0.8, true));
-      mesh.castShadow = mesh.receiveShadow = true;
-      const b0 = new THREE.Bone(), b1 = new THREE.Bone();
-      b1.position.y = 0.3;
-      b0.add(b1);
-      mesh.add(b0);
-      pv.add(mesh);
-      G.part(pv, S.sphereLow, mf, 0, 0.03, 0, 0.085, 0.065, 0.065);
-      return { s, pv, mesh, b0, b1, x: -0.25, z: 0.22, vx: 0, vz: 0, tx: 0, tz: 0, tvx: 0, tvz: 0,
-        yaw: 0, yawV: 0, yawT: 0, yawTimer: Math.random() * 2 };
+      const b0 = grp(pv), b1 = grp(b0, 0, 0.3, 0);
+      const base = pv.position.y + BG.NECK.y + 0.42;
+      K.part('fur', b0, earG, { bones: [b0, b1], len: (i) => 0.026 - 0.02 * pinkA.getX(i), ao: (i, p) => 1 - 0.5 * pinkA.getX(i) * sm(0.34, 0.02, p.y - base), thin: (i, p) => sm(0.04, 0.24, p.y - base) * (0.55 + 0.45 * pinkA.getX(i)),
+        col: (i, p) => _c.copy(bodyC).lerp(accC, sm(0.0, 0.3, p.y - base)).multiplyScalar(1 - 0.22 * sm(0.45, 0.68, p.y - base)).lerp(inner, pinkA.getX(i)) });
+      K.part('fur', pv, S.sphereFur, { col: bodyC, len: 0.045 }, 0, 0.02, 0, 0.085, 0.065, 0.065);
+      return { s, pv, b0, b1, x: -0.25, z: 0.22, vx: 0, vz: 0, tx: 0, tz: 0, tvx: 0, tvz: 0, yaw: 0, yawV: 0, yawT: 0, yawTimer: Math.random() * 2 };
     });
 
     // Puszysty ogonek na okrągłym zadku.
     const ts = BG.surf(V(0, 0.05, -0.4), V(0, 0.35, -1));
-    this.tail = new THREE.Group();
+    this.tail = grp(this.bodyG);
     this.tail.position.copy(ts.p).addScaledVector(ts.n, 0.03);
-    this.bodyG.add(this.tail);
-    G.part(this.tail, S.sphereMid, ma, 0, 0, 0, 0.14);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.4;
-      G.part(this.tail, S.sphereMid, i % 2 ? mf : ma, Math.cos(a) * 0.075, 0.03 + Math.sin(a) * 0.065, -0.05, 0.09);
-    }
+    K.part('fur', this.tail, S.sphereFur, { col: (i, p, n) => _c.copy(accC).lerp(belly, sm(-0.2, 0.7, -n.z * 0.6 - n.y * 0.5 + 0.2)), len: 0.08 }, 0, 0.01, -0.02, 0.125);
 
     // ---------- Łapy ----------
+    // Od spodu łapki futro jest krótkie, żeby nie zasłaniało różowych poduszeczek.
+    const sock = (y0, y1) => (i, p) => _c.copy(bodyC).lerp(accC, sm(y0, y1, p.y)), sole = (l) => (i, p, n) => l * (0.08 + 0.92 * sm(-0.92, -0.4, n.y));
+    const legAo = (i, p) => 0.55 + 0.45 * sm(0.24, 0.07, p.y);
     this.front = [-1, 1].map((s) => {
-      const g = new THREE.Group();
       const rest = V(s * 0.16, -0.27, 0.3);
-      g.position.copy(rest);
-      this.pivot.add(g);
-      G.part(g, S.sphereMid, ma, 0, -0.1, 0.02, 0.085, 0.07, 0.11);
-      noShadow(G.part(g, S.sphereLow, padM, 0, -0.163, 0.035, 0.045, 0.012, 0.06));
+      const g = grp(this.pivot, rest.x, rest.y, rest.z);
+      K.part('fur', g, S.sphereFur, { col: sock(0.19, 0.08), len: sole(0.026), ao: legAo }, 0, -0.1, 0.02, 0.08, 0.068, 0.105);
+      K.part('fur', g, S.sphereFur, { col: bodyC, len: 0.04, ao: legAo }, 0, 0.0, -0.03, 0.085, 0.11, 0.09);
+      for (const k of [-1, 0, 1]) K.part('fur', g, S.sphereToe, { col: accC, len: sole(0.014) }, k * 0.038, -0.112, 0.102 - Math.abs(k) * 0.014, 0.028, 0.03, 0.03);
+      K.part('face', g, S.sphereMid, { col: padC, rough: 0.6 }, 0, -0.163, 0.035, 0.046, 0.016, 0.06);
       return { g, s, a: 0.35, rest };
     });
     this.hind = [-1, 1].map((s) => {
-      const hip = new THREE.Group();
-      hip.position.set(s * 0.23, -0.1, -0.3);
-      this.pivot.add(hip);
-      G.part(hip, S.sphereMid, mb, s * 0.01, -0.06, 0.02, 0.14, 0.18, 0.2);
-      const heel = new THREE.Group();
-      heel.position.set(s * 0.02, -0.2, -0.05);
-      hip.add(heel);
-      G.part(heel, S.sphereMid, ma, 0, -0.07, 0.12, 0.095, 0.065, 0.24);
-      noShadow(G.part(heel, S.sphereLow, padM, 0, -0.128, 0.11, 0.055, 0.014, 0.1));
-      for (const k of [-1, 0, 1]) noShadow(G.part(heel, S.sphereLow, padM, k * 0.042, -0.12, 0.31 - Math.abs(k) * 0.02, 0.022, 0.012, 0.025));
+      const hip = grp(this.pivot, s * 0.23, -0.1, -0.3), heel = grp(hip, s * 0.02, -0.2, -0.05);
+      K.part('fur', hip, S.sphereFur, { col: (i, p) => _c.copy(back).lerp(accC, 0.45 * sm(0.24, 0.46, p.y)).lerp(belly, sm(0.38, 0.16, p.y) * 0.5), len: 0.048 }, s * 0.01, -0.06, 0.02, 0.135, 0.175, 0.195);
+      K.part('fur', heel, S.sphereFur, { col: (i, p) => _c.copy(accC).lerp(bodyC, sm(0.1, 0.2, p.y) * 0.7), len: sole(0.024) }, 0, -0.07, 0.12, 0.09, 0.062, 0.235);
+      for (const k of [-1, 0, 1]) K.part('fur', heel, S.sphereToe, { col: accC, len: sole(0.012) }, k * 0.044, -0.082, 0.325 - Math.abs(k) * 0.022, 0.032, 0.034, 0.036);
+      K.part('face', heel, S.sphereMid, { col: padC, rough: 0.6 }, 0, -0.127, 0.11, 0.055, 0.017, 0.1);
+      for (const k of [-1, 0, 1]) K.part('face', heel, S.sphereLow, { col: padC, rough: 0.6 }, k * 0.042, -0.115, 0.325 - Math.abs(k) * 0.02, 0.02, 0.01, 0.022);
       return { hip, heel, s, h: -0.32, e: 0.32 };
     });
-
     if (o.acc) this._accessory(o.acc, o.accColor);
 
-    // Spinanie szkieletów w pozie spoczynkowej.
+    // ---------- Dwie siatki na wspólnym szkielecie ----------
     this.root.updateMatrixWorld(true);
-    this.body.bind(new THREE.Skeleton([bRoot, bHead]));
-    for (const e of this.ears) e.mesh.bind(new THREE.Skeleton([e.b0, e.b1]));
-
+    const id = o.hero ? 0 : 0.5, irisC = new THREE.Color(o.iris ?? P.bunnyIris);
+    const fg = K.merge('fur'), cg = K.merge('face'), skel = new THREE.Skeleton(K.bones);
+    this.furM = G.fur.furMats({ id, scale: o.scale ?? 1 });
+    this.faceM = G.fur.faceMat({ id, iris: irisC, iris2: irisC.clone().lerp(new THREE.Color(0xffdf9e), 0.5), eyeN: eyeS.n });
+    const pr = G.fur.pair(fg, this.furM, () => (o.hero ? G.fur.Q.hero : G.fur.Q.npc), THREE.SkinnedMesh);
+    this.fur = pr.skin; this.hair = pr.hair;
+    this.face = new THREE.SkinnedMesh(cg.plain, this.faceM);
+    for (const m of [this.fur, this.hair, pr.hull, this.face]) { this.root.add(m); m.boundingSphere = new THREE.Sphere(V(0, 0.6, 0), 1.6); m.updateMatrixWorld(true); m.bind(skel, m.matrixWorld); }
+    this.face.renderOrder = -4; this.fur.renderOrder = -3; // bohater najpierw: zasłania trawę i oszczędza jej rysowanie
+    if (!o.hero) this.face.layers.set(2); // w falującym odbiciu nie widać oczu przyjaciół
+    this.shadowGeo = fg.plain;
+    if (o.shadow !== false) G.gfx.castDynamic(this.fur, fg.plain);
+    delete this.kit;
+    if (o.scale) this.root.scale.setScalar(o.scale);
+    this.lag = V(); this.lagV = V(); this.prevP = null; this.eyeLook = new THREE.Vector2();
     // ---------- Stan animacji ----------
     this.t = Math.random() * 10;
     this.sq = 0; this.sqV = 0;
@@ -210,36 +202,38 @@ G.Rabbit = class {
     outMid.set(0, 0.16, 0); b1.localToWorld(outMid);
   }
 
+  // Dodatki przyjaciół: części twarzy przypięte do głowy albo tułowia.
   _accessory(kind, color) {
-    const S = G.GEO;
+    const S = G.GEO, K = this.kit, F = G.plants.GEO;
+    const node = (parent, x, y, z, rx = 0, ry = 0, rz = 0) => { const g = new THREE.Object3D(); g.position.set(x, y, z); g.rotation.set(rx, ry, rz); parent.add(g); return g; };
+    const P = (n, geo, col, rough, ...a) => K.part('face', n, geo, { col, rough }, ...a);
+    const col = (hex, l) => new THREE.Color(hex).offsetHSL(0, 0, l).getHex();
     if (kind === 'bow') {
-      const m = G.charMat(color ?? 0xf27ea0, 0.6);
-      const g = new THREE.Group();
-      g.position.set(0.19, 0.3, -0.02);
-      g.rotation.z = -0.4;
-      this.headG.add(g);
-      G.part(g, S.sphereMid, m, -0.09, 0, 0, 0.1, 0.07, 0.05, 0, 0, 0.3);
-      G.part(g, S.sphereMid, m, 0.09, 0, 0, 0.1, 0.07, 0.05, 0, 0, -0.3);
-      G.part(g, S.sphereLow, m, 0, 0, 0.01, 0.045);
-    } else if (kind === 'scarf') {
-      const m = G.charMat(color ?? 0x7cc4f0, 0.75);
-      G.part(this.bodyG, new THREE.TorusGeometry(0.31, 0.07, 10, 24), m, 0, 0.0, 0.1, 1, 1, 1, Math.PI / 2 - 0.5, 0, 0);
-      G.part(this.bodyG, S.sphereMid, m, 0.19, -0.13, 0.27, 0.07, 0.14, 0.05, 0.3, 0, 0.4);
-    } else if (kind === 'flower') {
-      const g = new THREE.Group();
-      g.position.set(-0.15, 0.3, 0.04);
-      g.rotation.set(0.3, 0, 0.35);
-      this.headG.add(g);
-      const pm = G.charMat(color ?? 0xb48cf0, 0.7);
-      for (let i = 0; i < 5; i++) {
-        const a = (i / 5) * Math.PI * 2;
-        G.part(g, S.sphereLow, pm, Math.cos(a) * 0.07, 0, Math.sin(a) * 0.07, 0.06, 0.025, 0.045, 0, -a, 0);
+      const c = color ?? 0xe8527f, g = node(this.headG, 0.2, 0.335, 0.0, 0.1, 0.3, -0.45);
+      for (const s of [-1, 1]) {
+        P(g, S.sphereMid, c, 0.55, s * 0.105, 0.01, 0, 0.1, 0.075, 0.045, 0, 0, s * 0.28);
+        P(g, S.sphereMid, col(c, -0.1), 0.6, s * 0.1, 0.01, 0.032, 0.062, 0.042, 0.02, 0, 0, s * 0.28);
+        P(g, S.sphereMid, col(c, -0.03), 0.55, s * 0.06, -0.09, 0.0, 0.036, 0.085, 0.016, 0, 0, s * 0.5);
       }
-      G.part(g, S.sphereLow, G.charMat(G.PAL.flowerYellow), 0, 0.012, 0, 0.04, 0.03, 0.04);
+      P(g, S.sphereMid, col(c, 0.04), 0.5, 0, 0, 0.014, 0.042, 0.05, 0.045);
+    } else if (kind === 'scarf') {
+      const c = color ?? 0x3f93d8, w = 0xf4ead8;
+      P(this.bodyG, new THREE.TorusGeometry(0.325, 0.075, 12, 30), c, 0.85, 0, 0.0, 0.1, 1, 1, 1, Math.PI / 2 - 0.5, 0, 0);
+      const g = node(this.bodyG, 0.2, -0.14, 0.31, 0.25, 0.2, 0.35);
+      P(g, new ADDONS.RoundedBoxGeometry(0.13, 0.26, 0.05, 2, 0.022), c, 0.85, 0, 0, 0);
+      for (const y of [-0.04, -0.09]) P(g, new ADDONS.RoundedBoxGeometry(0.134, 0.024, 0.056, 1, 0.01), w, 0.85, 0, y, 0);
+      for (let i = 0; i < 5; i++) P(g, S.cylLow, w, 0.9, -0.05 + i * 0.025, -0.15, 0, 0.008, 0.05, 0.008);
+      P(g, S.sphereMid, col(c, 0.04), 0.8, 0, 0.13, 0.0, 0.07, 0.055, 0.05);
+    } else if (kind === 'flower') {
+      const g = node(this.headG, -0.17, 0.335, 0.05, 0.45, 0, 0.4), c = color ?? 0x9a72ea;
+      P(g, F.cosmos, c, 0.6, 0, 0.0, 0, 0.13, 0.13, 0.13);
+      P(g, F.cosmos, col(c, 0.07), 0.6, 0, 0.014, 0, 0.1, 0.1, 0.1, 0, 0.45, 0);
+      P(g, F.dome, G.PAL.flowerYellow, 0.6, 0, 0.012, 0, 0.036, 0.034, 0.036);
+      for (const a of [2.4, 3.6]) P(g, F.leaf, 0x5da04a, 0.6, 0, -0.012, 0, 0.17, 0.17, 0.17, 0, a, 0);
     } else if (kind === 'leaf') {
-      const m = G.charMat(color ?? 0x67c26a, 0.7);
-      G.part(this.headG, S.sphereMid, m, 0.02, 0.36, -0.04, 0.2, 0.05, 0.14, 0.15, 0.3, -0.2);
-      G.part(this.headG, S.cylLow, G.charMat(0x3f8f48), 0.02, 0.42, -0.04, 0.015, 0.1, 0.015);
+      const g = node(this.headG, 0.02, 0.385, -0.1, -0.22, 0.25, -0.12), c = color ?? 0x6cb84a;
+      for (const [a, s] of [[0, 0.34], [1.0, 0.24], [-1.0, 0.24]]) P(g, F.leaf, col(c, a * 0.02), 0.55, 0, 0, 0, s, s, s, 0.12, a, 0);
+      P(g, S.cylLow, 0x4f8038, 0.7, 0, 0.03, -0.03, 0.01, 0.09, 0.01, -0.5, 0, 0);
     }
   }
 
@@ -251,24 +245,20 @@ G.Rabbit = class {
   _applyExpr(name) {
     this._shown = name;
     const eyesOpen = !['joy', 'sleep', 'yawn', 'hurt'].includes(name);
+    // Części twarzy są w jednej siatce, więc chowamy je, zmniejszając ich „kość” do zera.
+    const show = (n, on, x = 1, y = x, z = 1) => (on ? n.scale.set(x, y, z) : n.scale.setScalar(1e-4));
     for (const e of this.eyes) {
-      e.open.visible = eyesOpen;
-      e.happy.visible = name === 'joy';
-      e.closed.visible = name === 'sleep' || name === 'yawn' || name === 'hurt';
-      const big = name === 'wow' ? 1.12 : name === 'sad' ? 0.92 : 1;
-      e.open.scale.set(big, big, 1);
+      e.on = eyesOpen;
+      e.big = name === 'wow' ? 1.12 : name === 'sad' ? 0.92 : 1;
+      show(e.open, eyesOpen, e.big);
+      show(e.happy, name === 'joy');
+      show(e.closed, name === 'sleep' || name === 'yawn' || name === 'hurt');
     }
-    const M = this.mouth;
-    const openMouth = name === 'wow' || name === 'yawn' || name === 'hurt';
-    M.lipL.visible = M.lipR.visible = !openMouth;
-    const lipZ = name === 'sad' ? 0 : Math.PI;
-    M.lipL.rotation.z = M.lipR.rotation.z = lipZ;
+    const M = this.mouth, openMouth = name === 'wow' || name === 'yawn' || name === 'hurt';
     const lipS = name === 'joy' ? 1.3 : name === 'sleep' ? 0.8 : 1;
-    M.lipL.scale.setScalar(lipS); M.lipR.scale.setScalar(lipS);
-    M.o.visible = openMouth;
-    M.o.scale.set(name === 'yawn' ? 0.034 : 0.022, name === 'yawn' ? 0.042 : 0.028, 0.012);
+    for (const l of [M.lipL, M.lipR]) { show(l, !openMouth, lipS, lipS, lipS); l.rotation.z = name === 'sad' ? 0 : Math.PI; }
+    show(M.o, openMouth, name === 'yawn' ? 0.034 : 0.022, name === 'yawn' ? 0.042 : 0.028, 0.012);
   }
-
   // Natychmiastowe ściśnięcie (lądowanie, odbicie).
   squash(amount) { this.sqV -= amount * 18; }
   // Wybicie do skoku: błyskawiczne przykucnięcie, które sprężyna od razu zamienia w rozciągnięcie.
@@ -356,7 +346,24 @@ G.Rabbit = class {
     if (this.blinkT <= 0) { this.blinkLeft = 0.13; this.blinkT = rnd(1.8, 4.5); }
     if (this.blinkLeft > 0) this.blinkLeft -= dt;
     const blinkS = this.blinkLeft > 0 ? 0.12 : 1;
-    for (const e of this.eyes) e.open.scale.y = (this._shown === 'wow' ? 1.12 : this._shown === 'sad' ? 0.92 : 1) * blinkS;
+    for (const e of this.eyes) if (e.on) e.open.scale.y = e.big * blinkS;
+    // Spojrzenie: źrenice wyprzedzają ruch głowy, a w spoczynku czasem zerkają na boki.
+    if (this.eyeLook) {
+      this.glanceT = (this.glanceT ?? 1) - dt;
+      if (this.glanceT <= 0) { this.glanceT = rnd(0.8, 3); this.glance = Math.random() < 0.5 ? 0 : rnd(-0.35, 0.35); }
+      this.eyeLook.x = u.damp(this.eyeLook.x, u.clamp((lookT - this.hy) * 0.9 + (this.glance || 0), -0.7, 0.7), 16, dt);
+      this.faceM.uniforms.uLook.value.copy(this.eyeLook);
+      // Futro kładzie się przeciwnie do ruchu i sprężyście wraca.
+      const rp = this.root.position;
+      if (!this.prevP) this.prevP = rp.clone();
+      const L = this.lag, W = this.lagV;
+      for (const k of ['x', 'y', 'z']) {
+        const v = u.clamp(dt > 0 ? (rp[k] - this.prevP[k]) / dt : 0, -14, 14);
+        [L[k], W[k]] = u.spring(L[k], W[k], -v * 0.085, 210, 13, Math.min(dt, 0.03));
+      }
+      this.prevP.copy(rp);
+      this.furM.uniforms.uBend.value.copy(L).clampLength(0, 1.1);
+    }
 
     // Ruszanie noskiem: krótkie serie drgnięć (częściej, gdy coś ciekawego).
     if (mode === 'idle' || mode === 'sad' || up > 0.3) {

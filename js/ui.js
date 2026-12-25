@@ -8,6 +8,10 @@ G.ui = (() => {
   function bump(el) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
   function show(id, on) { $(id).classList.toggle('hidden', !on); }
 
+  // Dymki z tekstem to zwykłe elementy strony przypięte do postaci, więc napis jest ostry na każdym poziomie grafiki.
+  const says = [], sayAt = new THREE.Vector3();
+  let sayBox = null;
+
   return {
     init(handlers) {
       const click = (id, fn) => $(id).addEventListener('click', () => { G.sfx.init(); G.sfx.play('click'); fn(); });
@@ -27,12 +31,41 @@ G.ui = (() => {
         s.classList.add('full');
         h.appendChild(s);
       }
+      sayBox = document.createElement('div');
+      sayBox.id = 'says';
+      document.body.appendChild(sayBox);
+    },
+    say(obj, text, life, up) {
+      for (const s of says) if (s.obj === obj) s.age = s.life; // nowa kwestia zastępuje poprzednią tej samej postaci
+      const el = document.createElement('div'), b = document.createElement('span');
+      el.className = 'say'; b.textContent = text; el.appendChild(b); sayBox.appendChild(el);
+      says.push({ el, obj, up, life, age: 0, half: b.offsetWidth / 2 + 10 });
+    },
+    // Wywoływane po narysowaniu klatki, gdy znane jest już położenie kamery.
+    updateSay(dt, camera) {
+      for (let i = says.length - 1; i >= 0; i--) {
+        const s = says[i], W = window.innerWidth, H = window.innerHeight;
+        s.age += dt;
+        if (s.age >= s.life) { s.el.remove(); says.splice(i, 1); continue; }
+        if (s.age > s.life - 0.25) s.el.classList.add('out');
+        sayAt.copy(s.obj.position); sayAt.y += s.up; sayAt.project(camera);
+        const on = sayAt.z < 1 && Math.abs(sayAt.x) < 1.1 && Math.abs(sayAt.y) < 1.3;
+        s.el.style.visibility = on ? 'visible' : 'hidden';
+        if (on) s.el.style.transform = `translate(${G.u.clamp((sayAt.x + 1) / 2 * W, s.half, W - s.half).toFixed(1)}px, ${Math.max(118, (1 - sayAt.y) / 2 * H).toFixed(1)}px)`;
+      }
     },
     // Koniec ładowania: tło znika, a scena pod matowym szkłem wyostrza się (animacja w CSS: #loading.reveal).
     loaded() {
       const l = $('loading');
       l.classList.add('reveal');
       setTimeout(() => l.classList.add('hidden'), 1700);
+    },
+    // Utrata karty graficznej: again = drugi raz w ciągu minuty, więc nie wczytujemy gry w kółko sami.
+    lost(again) {
+      $('lost-text').textContent = again ? 'Karta graficzna znowu się rozłączyła. Spróbuj niższej jakości grafiki albo zamknij inne karty z grami.' : 'Karta graficzna na moment się rozłączyła. Wczytuję grę od nowa.';
+      $('btn-lost').classList.toggle('hidden', !again);
+      $('btn-lost').onclick = () => location.reload();
+      show('lost', true);
     },
     hud(on) { show('hud', on); },
     menu(on) { show('menu', on); },

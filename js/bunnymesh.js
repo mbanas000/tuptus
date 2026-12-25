@@ -62,19 +62,24 @@ G.bunnyGeo = (() => {
   let bodyCache = null;
   function body() {
     if (bodyCache) return bodyCache;
-    let g = new THREE.SphereGeometry(1, 96, 72);
+    // Biegun kuli patrzy do przodu, więc wierzchołki zagęszczają się tam, gdzie jest pyszczek.
+    let g = new THREE.SphereGeometry(1, 40, 30);
+    g.rotateX(Math.PI / 2);
     g.deleteAttribute('uv');
     g.deleteAttribute('normal');
     g = ADDONS.mergeVertices(g, 1e-4);
     const pos = g.attributes.position;
     const C = V(0, 0.06, 0.02);
-    const dir = V(), out = V(), n = V();
+    const dir = V(), out = V(), n = V(), nrm = new Float32Array(pos.count * 3);
     for (let i = 0; i < pos.count; i++) {
       dir.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+      const th = Math.acos(Math.max(-1, Math.min(1, dir.z))), t2 = Math.PI * Math.pow(th / Math.PI, 1.18), k = Math.sin(t2) / Math.max(1e-5, Math.sin(th));
+      dir.set(dir.x * k, dir.y * k, Math.cos(t2));
       surf(C, dir, out, n);
       pos.setXYZ(i, out.x, out.y, out.z);
+      n.toArray(nrm, i * 3); // normalne prosto z funkcji kształtu: gładkie mimo rzadszej siatki
     }
-    g.computeVertexNormals();
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
     const cnt = pos.count;
     const skinIndex = new Uint16Array(cnt * 4), skinWeight = new Float32Array(cnt * 4), shade = new Float32Array(cnt);
     for (let i = 0; i < cnt; i++) {
@@ -117,14 +122,14 @@ G.bunnyGeo = (() => {
   // Ucho: spłaszczona elipsoida z wklęsłą „miseczką” z przodu i grubszym brzegiem.
   // Kolory w wierzchołkach (różowe wnętrze, futro na brzegu i z tyłu), dwie kości: nasada i koniuszek.
   function ear(accent, pink) {
-    let g = new THREE.SphereGeometry(1, 22, 28);
+    let g = new THREE.SphereGeometry(1, 16, 20);
     g.deleteAttribute('uv');
     g.deleteAttribute('normal');
     g = ADDONS.mergeVertices(g, 1e-4);
     const pos = g.attributes.position;
     const W = 0.13, L = 0.34, T = 0.08;
     const cA = new THREE.Color(accent), cP = new THREE.Color(pink), c = new THREE.Color();
-    const col = new Float32Array(pos.count * 3);
+    const col = new Float32Array(pos.count * 3), pinkA = new Float32Array(pos.count);
     const skinIndex = new Uint16Array(pos.count * 4), skinWeight = new Float32Array(pos.count * 4);
     for (let i = 0; i < pos.count; i++) {
       const ux = pos.getX(i), uy = pos.getY(i), uz = pos.getZ(i);
@@ -138,6 +143,7 @@ G.bunnyGeo = (() => {
       pos.setXYZ(i, x, y, z);
       const p = uz > 0 ? smooth(0.15, 0.55, inside) : 0;
       c.copy(cA).lerp(cP, p);
+      pinkA[i] = p;
       col.set([c.r, c.g, c.b], i * 3);
       const w1 = smooth(0.2, 0.46, y);
       skinIndex.set([0, 1, 0, 0], i * 4);
@@ -145,6 +151,7 @@ G.bunnyGeo = (() => {
     }
     g.computeVertexNormals();
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('pink', new THREE.BufferAttribute(pinkA, 1));
     g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
     return g;

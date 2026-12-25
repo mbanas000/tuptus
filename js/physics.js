@@ -122,5 +122,30 @@ G.phys = (() => {
     return best;
   }
 
-  return { cols, addBox, addCyl, remove, moveTo, collideSphere, groundBelow, top };
+  // Czy odcinek od p do q przecina coś, co zasłania widok (np. kamera nie widzi Tuptusia za blokiem)?
+  const clip = [0, 1];
+  function slab(p, d, lo, hi) {
+    if (Math.abs(d) < 1e-6) return p >= lo && p <= hi;
+    const a = (lo - p) / d, b = (hi - p) / d;
+    clip[0] = Math.max(clip[0], Math.min(a, b)); clip[1] = Math.min(clip[1], Math.max(a, b));
+    return clip[0] < clip[1];
+  }
+  function blocked(p, q) {
+    const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z;
+    for (const c of cols) {
+      if (!c.enabled || c.tag === 'edge') continue;
+      clip[0] = 0; clip[1] = 1;
+      if (c.type === 'box') {
+        if (slab(p.x, dx, c.min.x, c.max.x) && slab(p.y, dy, c.min.y, c.max.y) && slab(p.z, dz, c.min.z, c.max.z)) return true;
+      } else if (slab(p.y, dy, c.y0, c.y1)) {
+        const fx = p.x - c.x, fz = p.z - c.z, A = dx * dx + dz * dz, B = fx * dx + fz * dz, D = B * B - A * (fx * fx + fz * fz - c.r * c.r);
+        if (D <= 0 || A < 1e-9) continue;
+        const s = Math.sqrt(D);
+        if (Math.max((-B - s) / A, clip[0]) < Math.min((-B + s) / A, clip[1])) return true;
+      }
+    }
+    return false;
+  }
+
+  return { cols, addBox, addCyl, remove, moveTo, collideSphere, groundBelow, blocked, top };
 })();

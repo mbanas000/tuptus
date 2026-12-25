@@ -22,13 +22,31 @@ G.level = (() => {
   function scatter(B, x0, x1, z0, z1, y, n, fn, avoid = []) {
     for (let i = 0; i < n; i++) {
       const x = G.u.rand(x0, x1), z = G.u.rand(z0, z1);
-      if (avoid.some(([ax, az, r]) => (x - ax) ** 2 + (z - az) ** 2 < r * r)) continue;
+      if (onPath(x, z, y) || avoid.some(([ax, az, r]) => (x - ax) ** 2 + (z - az) ** 2 < r * r)) continue;
       fn(x, z);
     }
   }
   const flowerColor = () => G.u.pick([P.flowerWhite, P.flowerWhite, P.flowerWhite, P.flowerPink, P.flowerBlue, P.flowerPurple]);
 
-  // Łąka: niska trawa, koniczynki i kwiaty (pojedynczo i w kępkach). Wszystko niżej niż grzbiet
+  // Wydeptane ścieżki prowadzące przez poziom: [punkty, połowa szerokości, wysokość].
+  const PATHS = [
+    [[[-4.6, 2.4], [-2, 1.5], [2, 1.55], [5.4, 1.35], [9, 1.15], [13, 1.35], [17, 0.75], [20.2, 0]], 0.74, 1.0],
+    [[[40.8, 0], [43.4, 0.5], [45.8, -0.7], [47, -2.7]], 0.7, 1.2],
+    [[[45.8, -0.7], [49.4, 0.7], [52.4, 0.95], [55.2, 0.35]], 0.6, 1.2],
+    [[[81.8, 0.4], [86, 1.7], [91, 1.25], [96, 1.0], [100, 1.45], [104.2, 0.4]], 0.74, 1.3],
+    [[[108.3, 0], [111.8, 0.2], [115.4, -1.1], [117.5, -2.7]], 0.72, 1.3],
+    [[[115.4, -1.1], [116.4, 1.5], [116.5, 4.1]], 0.66, 1.3],
+  ];
+  const onPath = (x, z, y) => PATHS.some(([pts, w, py]) => {
+    if (Math.abs(py - y) > 0.3) return false;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[i + 1], dx = bx - ax, dz = bz - az, t = G.u.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < w * 1.15) return true;
+    }
+    return false;
+  });
+
+  // Łąka: kwiaty (pojedynczo i w kępkach), koniczynki i grzybki; samą trawę rysuje grass.js. Wszystko niżej niż grzbiet
   // Tuptusia, żeby nie ginął w zieleni; wysokie rośliny tylko przy tylnych krawędziach (edgeGrass).
   function meadowDecor(B, x0, x1, z0, z1, y, density, avoid) {
     const area = (x1 - x0) * (z1 - z0);
@@ -38,16 +56,19 @@ G.level = (() => {
       const c = flowerColor();
       for (let i = 0; i < 5; i++) G.props.flower(B, x + R(-0.5, 0.5), y, z + R(-0.4, 0.4), c, R(0.9, 1.15));
     }, avoid);
-    scatter(B, x0, x1, z0, z1, y, Math.floor(area * 0.38 * density), (x, z) => G.plants.tuft(B, x, y, z, R(0.22, 0.38), 7 + Math.floor(Math.random() * 4)), avoid);
-    scatter(B, x0, x1, z0, z1, y, Math.floor(area * 0.13 * density), (x, z) => G.plants.clover(B, x, y, z, R(0.9, 1.3)), avoid);
+    scatter(B, x0, x1, z0, z1, y, Math.floor(area * 0.05 * density), (x, z) => G.plants.tuft(B, x, y, z, R(0.26, 0.4), 7), avoid);
+    scatter(B, x0, x1, z0, z1, y, Math.floor(area * 0.1 * density), (x, z) => G.plants.clover(B, x, y, z, R(0.9, 1.3)), avoid);
+    scatter(B, x0, x1, z0, z1, y, Math.round(area * 0.016 * density), (x, z) => { for (let i = 0; i < 3; i++) G.plants.mushroom(B, x + R(-0.22, 0.22), y, z + R(-0.18, 0.18), R(0.6, 1.1), G.u.pick([0xd9543f, 0xc98a4c])); }, avoid);
+    // Drobne kamyki, najczęściej przy ścieżkach.
+    scatter(B, x0, x1, z0, z1, y, Math.floor(area * 0.12 * density), (x, z) => G.terrain.stone(B, x, y + 0.01, z, R(0.04, 0.1)), avoid);
   }
   // Bujniejsza trawa i paprotki wzdłuż tylnej krawędzi wyspy (za postacią, więc jej nie zasłaniają).
   function edgeGrass(B, x0, x1, z, y, avoid = []) {
     const R = G.u.rand;
-    for (let x = x0; x <= x1; x += R(0.55, 0.95)) {
+    for (let x = x0; x <= x1; x += R(0.75, 1.35)) {
       const zz = z + R(0, 0.45);
       if (avoid.some(([ax, az, r]) => (x - ax) ** 2 + (zz - az) ** 2 < r * r)) continue;
-      if (Math.random() < 0.18) G.plants.fern(B, x, y, zz + 0.2, R(0.8, 1.05));
+      if (Math.random() < 0.22) G.plants.fern(B, x, y, zz + 0.2, R(0.8, 1.05));
       else G.plants.tuft(B, x, y, zz, R(0.45, 0.75), 9);
     }
   }
@@ -59,13 +80,17 @@ G.level = (() => {
   function build(scene) {
     const B = new G.Batcher(34);
     const E = G.ent, X = G.enemies, T = G.treasure, props = G.props;
+    for (const [pts, w, y] of PATHS) G.terrain.path(pts, w, y);
 
     // ---------- 1. Łąka startowa ----------
     props.block(B, 7, -1, 26, 12, 1.0);
     props.block(B, 9, -3, 3, 3, 2.3);
     props.stump(B, 17.5, 1, -4, 0.8, 3.2);
-    props.tree(B, -3.5, 1, -5, 1.1);
+    props.tree(B, -3.5, 1, -5, 1.1, { kind: 'pink' });
     props.tree(B, 14, 1, -5.6, 1.0);
+    props.lantern(B, 6.9, 1, -6.2, -0.2);
+    props.lantern(B, -5.2, 1, -2.9, -0.1);
+    props.lantern(B, 19.4, 1, -1.9, 3.3);
     props.bush(B, 0.8, 1, 4.2, 1.0);
     props.bush(B, 5.2, 1, -5.8, 1.2);
     props.bush(B, 19, 1, 3.8, 0.9);
@@ -90,6 +115,7 @@ G.level = (() => {
     E.friend('Pusia', 17.5, 4.2, -4, { body: 0xf8f5f0, accent: 0xb9b8c8, iris: 0x4f7fc2, acc: 'bow', line: 'Tuptuś! Jesteś!' });
 
     // ---------- 2. Wysepki nad wodą ----------
+    props.lantern(B, 32.1, 1.3, -0.55, 0.3, 1.25);
     props.island(B, 23.5, 0, 1.6, 1.3);
     props.island(B, 28, -1.5, 1.5, 1.7);
     props.island(B, 32.5, 0.5, 1.4, 1.3);
@@ -114,6 +140,9 @@ G.level = (() => {
     props.block(B, 48, -1, 14, 10, 1.2);
     props.block(B, 53, -3.75, 6, 5.5, 5.2);
     E.tramp(47, 1.2, -3.8);
+    props.lantern(B, 49.3, 1.2, -3.0, 3.3);
+    props.lantern(B, 41.5, 1.2, -2.7, 0.1);
+    props.lantern(B, 55.4, 5.2, -1.7, 3.5, 1.3);
     E.qblock(43.5, 3.6, 1.0);
     E.qblock(45.2, 3.6, 1.0);
     props.sign(B, 45.2, 1.2, -5.4, -0.2);
@@ -171,6 +200,9 @@ G.level = (() => {
     // Złota marchewka zawieszona nad przepaścią: tylko daleki skok z rozpędu (albo szybowanie).
     T.gold(106.8, 3.2, -2.0);
     props.sign(B, 83.2, 1.3, 3.2, 0.2);
+    props.lantern(B, 82.5, 1.3, -2.7, 0.1);
+    props.lantern(B, 90.0, 1.3, -6.2, -0.2);
+    props.lantern(B, 103.5, 1.3, -2.8, 3.2);
     props.bush(B, 82.8, 1.3, -1.5, 1.0);
     props.bush(B, 96.5, 1.3, 4.4, 0.9);
     props.bush(B, 84.6, 5.0, -6.5, 0.6, true);
@@ -189,8 +221,10 @@ G.level = (() => {
     // ---------- 6. Norka Tuptusia ----------
     props.block(B, 115.25, -1.5, 13.5, 11, 1.3);
     props.burrow(B, 117.5, 1.3, -4.8);
-    props.tree(B, 121, 1.3, -5.5, 1.1);
-    props.tree(B, 110, 1.3, -5.8, 0.9);
+    props.tree(B, 121, 1.3, -5.5, 1.1, { kind: 'pink' });
+    props.tree(B, 110, 1.3, -5.8, 0.9, { kind: 'gold' });
+    props.lantern(B, 109.1, 1.3, 1.5, 0.1);
+    props.lantern(B, 117.3, 1.3, 8.4, 3.14, 1.3);
     props.bush(B, 121.2, 1.3, 2.8, 1.1);
     props.bush(B, 109.6, 1.3, 3, 0.8);
     props.sign(B, 109.4, 1.3, -2.4, 0.3);
@@ -214,11 +248,15 @@ G.level = (() => {
     for (const [x, z, s] of [[20.4, -3.6, 1.4], [-6.9, -6.6, 1.6], [55.9, 4.5, 1.3], [81.8, -7.3, 1.5], [104.6, -7.3, 1.3], [122.7, -7.2, 1.5], [33.6, 2.6, 1.1], [-6.6, 2.2, 1.2]]) props.rock(B, x, -0.3, z, s);
     for (const [x, z, s] of [[-7.5, -3, 1], [38, -4.5, 0.9], [56.5, -7, 1.1], [62, 3.5, 1], [70, 4.5, 1.2], [77, 1.5, 0.9], [105.5, 0, 1], [124, -4, 1]]) props.lily(B, x, z, s, Math.random() < 0.5);
 
+    // Trzciny przy brzegach.
+    for (const [x, z, n, h] of [[-6.9, 3.4, 7, 1.0], [-6.8, -5.4, 8, 1.1], [20.6, -6.1, 8, 1.1], [20.8, 5.2, 6, 0.8], [40.4, -5.6, 8, 1.0], [55.7, -7.1, 9, 1.1], [56.2, 3.9, 6, 0.8], [81.4, -6.6, 9, 1.1], [81.3, 4.4, 6, 0.8], [104.9, -6.8, 8, 1.1], [107.9, -7.0, 8, 1.0], [122.6, -6.4, 9, 1.1], [122.5, 3.6, 6, 0.8], [30.1, 8.6, 5, 0.7]])
+      G.plants.reed(B, x, z, n, h);
+
     // Niewidzialne ściany dookoła dioramy.
-    G.phys.addBox(-10, -6, -14, -9, 40, 14);
-    G.phys.addBox(125, -6, -14, 126, 40, 14);
-    G.phys.addBox(-10, -6, -12.5, 126, 40, -11.5);
-    G.phys.addBox(-10, -6, 11, 126, 40, 12);
+    G.phys.addBox(-10, -6, -14, -9, 40, 14, 'edge');
+    G.phys.addBox(125, -6, -14, 126, 40, 14, 'edge');
+    G.phys.addBox(-10, -6, -12.5, 126, 40, -11.5, 'edge');
+    G.phys.addBox(-10, -6, 11, 126, 40, 12, 'edge');
 
     B.build(scene);
   }

@@ -1,5 +1,5 @@
 'use strict';
-// Główna pętla: renderer z bloomem i winietą, kamera dioramy, „soczystość” (wstrząsy, hit-stop),
+// Główna pętla: start gry, kamera dioramy, poziomy grafiki, „soczystość” (wstrząsy, hit-stop),
 // stany gry (menu → gra → pauza → finał).
 G.start = async () => {
   // Etap ładowania: postęp na ekranie ładowania, potem chwila oddechu, żeby przeglądarka go narysowała.
@@ -8,59 +8,43 @@ G.start = async () => {
     await new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 60); });
   };
   const canvas = document.getElementById('game');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-  // Ostateczną rozdzielczość i resztę ustawień ustala wybrany poziom grafiki (applyGfx niżej).
-  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  // Cały obraz liczy G.gfx (HDR, cienie, odbicia, wygładzanie, kolory); three.js tylko rysuje siatki.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: 'high-performance' });
+  renderer.toneMapping = THREE.NoToneMapping;
+  // Karta graficzna potrafi na chwilę „zniknąć” (uśpienie telefonu, aktualizacja sterownika). Zamiast pustego ekranu
+  // krótka informacja i ponowne wczytanie gry; gdy zdarzy się to drugi raz z rzędu, czekamy na decyzję gracza.
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    let again = false;
+    try {
+      again = Date.now() - Number(sessionStorage.getItem('tuptus-lost') || 0) < 60000;
+      sessionStorage.setItem('tuptus-lost', String(Date.now()));
+    } catch (err) { /* bez pamięci karty */ }
+    G.ui.lost(again);
+    if (!again) setTimeout(() => location.reload(), 1500);
+  });
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 1200);
+  const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.25, 900);
   camera.layers.enable(2); // warstwa 2: drobne dekoracje i cząsteczki (bez odbić w wodzie)
-
-  const rt = new THREE.WebGLRenderTarget(window.innerWidth * dpr, window.innerHeight * dpr, { type: THREE.HalfFloatType, samples: 4 });
-  const composer = new ADDONS.EffectComposer(renderer, rt);
-  composer.addPass(new ADDONS.RenderPass(scene, camera));
-  const bloom = new ADDONS.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.3, 0.5, 0.9);
-  composer.addPass(bloom);
-  // Ciepła winieta + różowy błysk przy oberwaniu.
-  const vignette = new ADDONS.ShaderPass({
-    uniforms: { tDiffuse: { value: null }, uStrength: { value: 0.42 }, uFlash: { value: 0 } },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float uStrength, uFlash; varying vec2 vUv;
-      void main(){
-        vec4 c = texture2D(tDiffuse, vUv);
-        vec2 d = (vUv - 0.5) * vec2(1.15, 1.0);
-        float v = smoothstep(0.82, 0.28, length(d));
-        vec3 tint = mix(vec3(0.62, 0.48, 0.5), vec3(1.0), v);
-        c.rgb *= mix(vec3(1.0), tint, uStrength);
-        c.rgb = mix(c.rgb, vec3(1.0, 0.32, 0.42), uFlash * (1.0 - v) * 0.55);
-        gl_FragColor = c;
-      }`,
-  });
-  composer.addPass(vignette);
-  composer.addPass(new ADDONS.OutputPass());
-
+  G.gfx.init(renderer, scene, camera);
+  G.textures.init(renderer);
+  G.fields.init(renderer);
+  G.gfx.hooks.pre.push(() => G.grass.update(camera));
   // Na ekranie pionowym (telefon) poszerzamy kadr, żeby widać było więcej poziomu na boki,
   // a na małym ekranie kamera podjeżdża bliżej, żeby Tuptuś nie był malutki.
   let camZoom = 1;
   const fitCamera = () => {
     camZoom = Math.min(window.innerWidth, window.innerHeight) < 540 ? 0.82 : 1;
     camera.aspect = window.innerWidth / window.innerHeight;
-    const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(18)) * Math.max(camera.aspect, 1.15));
-    camera.fov = G.u.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / camera.aspect)), 36, 64);
+    const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(20)) * Math.max(camera.aspect, 1.15));
+    camera.fov = G.u.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / camera.aspect)), 40, 66);
     camera.updateProjectionMatrix();
   };
   fitCamera();
   window.addEventListener('resize', () => {
     fitCamera();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    composer.setSize(window.innerWidth, window.innerHeight);
-    G.water.resize();
+    applyGfx(gfx.level);
   });
 
   await step(0.6, 0.66); // efekty, obiekty, skarby, stworki
@@ -72,45 +56,46 @@ G.start = async () => {
   G.world.init(scene, renderer);
   await step(0.72, 0.82); // poziom: wyspy, rośliny, gwiazdki
   G.level.build(scene);
+  G.terrain.build();
+  G.grass.build(scene);
+  G.world.ready();
   await step(0.82, 0.86); // brzegi, motyle i rybki, pora dnia
   G.water.buildShore();
   G.ambient.init(scene);
-  G.daytime.init({ scene, renderer, bloom });
+  G.daytime.init();
 
   // ---------- Jakość grafiki ----------
   // Trzy stałe poziomy. Gra nie zmienia ich sama w trakcie: przy pierwszym uruchomieniu krótki test
   // (za ekranem ładowania) wybiera poziom, na którym dane urządzenie gra płynnie, a w menu można go zmienić.
+  // out: rozdzielczość gotowego obrazu, scale: rozdzielczość rysowanej sceny (wygładzanie w czasie ją podnosi),
+  // refl: rozdzielczość odbicia, jit: liczba przesunięć piksela, taa: waga nowej klatki, fur: warstwy futra.
   const GFX = {
-    low: { name: 'Niska', pr: 1, msaa: 0, bloom: false, water: 2, shadow: 1024 },
-    medium: { name: 'Średnia', pr: 1, msaa: 4, bloom: true, water: 1, shadow: 2048 },
-    high: { name: 'Wysoka', pr: 1.5, msaa: 4, bloom: true, water: 0, shadow: 2048 },
+    low: { name: 'Niska', out: 1, scale: 0.67, shadow: 1536, refl: 0.4, reflOn: true, jit: 8, ao: 0.85, shafts: false, taa: 0.1, sharp: 0.55, q: 0, grass: { near: 80, far: 40, dist: 18 }, fur: [9, 6] },
+    medium: { name: 'Średnia', out: 1.25, scale: 0.8, shadow: 2048, refl: 0.5, reflOn: true, jit: 8, ao: 0.9, shafts: true, taa: 0.1, sharp: 0.45, q: 1, grass: { near: 128, far: 64, dist: 24 }, fur: [12, 8] },
+    high: { name: 'Wysoka', out: 1.5, scale: 0.95, shadow: 2048, refl: 0.6, reflOn: true, jit: 16, ao: 0.95, shafts: true, taa: 0.08, sharp: 0.4, q: 2, grass: { near: 176, far: 96, dist: 32 }, fur: [15, 10] },
   };
   const gfx = { level: 'medium', rec: null };
   try {
     const s = JSON.parse(localStorage.getItem('tuptus-gfx') || 'null');
-    if (s && GFX[s.level]) { gfx.level = s.level; gfx.rec = GFX[s.rec] ? s.rec : null; }
+    if (s && s.v === 3 && GFX[s.level]) { gfx.level = s.level; gfx.rec = GFX[s.rec] ? s.rec : null; }
   } catch (e) { /* bez zapisu */ }
-  const saveGfx = () => { try { localStorage.setItem('tuptus-gfx', JSON.stringify(gfx)); } catch (e) { /* bez zapisu */ } };
+  const saveGfx = () => { try { localStorage.setItem('tuptus-gfx', JSON.stringify({ v: 3, ...gfx })); } catch (e) { /* bez zapisu */ } };
   function applyGfx(id) {
     const q = GFX[id];
     gfx.level = id;
     document.body.dataset.gfx = id; // CSS: na niskiej jakości szkło bez rozmywania tła
-    const pr = Math.min(window.devicePixelRatio || 1, q.pr);
-    renderer.setPixelRatio(pr);
-    composer.setPixelRatio(pr);
-    bloom.enabled = q.bloom;
-    for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== q.msaa) { t.samples = q.msaa; t.dispose(); }
-    G.water.setQuality(q.water); // po zmianie rozdzielczości, bo od niej zależy rozmiar odbicia
-    const sh = G.world.sun.shadow;
-    if (sh.mapSize.x !== q.shadow) { sh.mapSize.set(q.shadow, q.shadow); if (sh.map) { sh.map.dispose(); sh.map = null; } }
+    // Mały ekran telefonu ma bardzo gęste piksele, więc obraz potrzebuje wyższego mnożnika, żeby był ostry.
+    const phone = Math.min(window.innerWidth, window.innerHeight) < 540 && window.matchMedia('(pointer: coarse)').matches ? 1.6 : 1;
+    G.gfx.apply({ ...q, out: q.out * phone, scale: q.scale * phone });
+    G.grass.setQuality(q.grass);
+    G.fur.Q.hero = q.fur[0]; G.fur.Q.npc = q.fur[1];
   }
-  applyGfx(gfx.level);
-
   await step(0.86, 0.9); // Tuptuś i stan gry
   const player = new G.Player(scene);
   G.player = player;
   const sp = G.level.spawn;
   player.spawn(sp.x, sp.y, sp.z);
+  G.gfx.setGhost(player.rabbit.fur, player.rabbit.shadowGeo);
 
   const L = G.ent.list;
   const S = { state: 'menu', time: 0, stars: 0, shownStars: 0, friends: 0, golds: 0, t: 0, finishT: 0, menuHop: 3, blend: 0, swamOnce: false,
@@ -184,9 +169,9 @@ G.start = async () => {
   const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
   const INTRO_T = 9.5;
   const introCam = new THREE.CatmullRomCurve3([
-    V3(127, 12, 18), V3(101, 10, 15), V3(75, 15, 14), V3(51, 11, 14), V3(30, 8, 13), V3(sp.x, sp.y + 7.8, sp.z + 14.5)]);
+    V3(127, 12, 18), V3(101, 10, 15), V3(75, 15, 14), V3(51, 11, 14), V3(30, 7.5, 13), V3(sp.x, sp.y + 6.3, sp.z + 14.1)]);
   const introLook = new THREE.CatmullRomCurve3([
-    V3(117, 2, -3), V3(93, 2, -2), V3(68, 8, -3), V3(48, 3, -2), V3(27, 1, 1), V3(sp.x, sp.y + 0.9, sp.z - 1.5)]);
+    V3(117, 2, -3), V3(93, 2, -2), V3(68, 8, -3), V3(48, 3, -2), V3(27, 1.5, 0), V3(sp.x, sp.y + 1.7, sp.z - 3.5)]);
   function startIntro() {
     G.sfx.init();
     G.touch.enterFullscreen();
@@ -232,6 +217,8 @@ G.start = async () => {
     player.frozen = true;
     player.rabbit.setExpr('joy');
     G.ui.hint(null);
+    L.friends.filter((f) => f.found).forEach((f, i) => f.gather(player.pos, G.camYaw, i));
+    L.enemies.forEach((e) => e.g.position.distanceTo(player.pos) < 14 && e.leave());
     G.ui.toast('Wszystkie gwiazdki zebrane!', 2600);
     G.sfx.play('allstars');
     const p = player.center.clone();
@@ -244,6 +231,7 @@ G.start = async () => {
   G.ui.init({ play: startIntro, resume: () => pause(false), restart });
   G.ui.setupFriends(L.friends);
   G.tips.init();
+  applyGfx(gfx.level);
   // Przeglądarki odblokowują dźwięk dopiero po geście użytkownika.
   window.addEventListener('pointerdown', () => G.sfx.init());
   window.addEventListener('keydown', () => G.sfx.init());
@@ -320,9 +308,10 @@ G.start = async () => {
   function updateCamera(dt) {
     const p = player.pos;
     const steady = player.grounded || player.swimming;
+    // W powietrzu kamera nie podskakuje razem z Tuptusiem, dopóki nie oddali się za bardzo; na ziemi zawsze wraca do niego.
     let ty = steady ? p.y : focusY;
-    if (p.y < focusY - 1.8) ty = p.y + 1.8;
-    if (p.y > focusY + 2.6) ty = p.y - 2.6;
+    if (!steady && p.y < focusY - 1.8) ty = p.y + 1.8;
+    if (!steady && p.y > focusY + 2.6) ty = p.y - 2.6;
     focusY = G.u.damp(focusY, ty, steady ? 3 : 2, dt);
     look.x = G.u.damp(look.x, p.x + player.vel.x * 0.25, 3.5, dt);
     look.z = G.u.damp(look.z, p.z + player.vel.z * 0.18, 3, dt);
@@ -331,14 +320,24 @@ G.start = async () => {
     G.camYaw = G.u.damp(G.camYaw, S.yawTarget, 7, dt);
     const sy = Math.sin(G.camYaw), cy = Math.cos(G.camYaw);
     const high = G.u.clamp((focusY - 3) / 6, 0, 1);
-    let dist = (14.5 + high * 3) * camZoom, height = (7.8 + high * 2) * camZoom;
-    if (S.state === 'finish') { const f = Math.min(1, S.finishT / 1.5); dist -= f * 6; height -= f * 3.5; }
-    camPlay.set(look.x + sy * dist, look.y + height, look.z + cy * dist);
-    lookPlay.set(look.x - sy * 1.5, look.y + 0.9, look.z - cy * 1.5);
+    // Łagodny kąt: Tuptuś jest w dolnej części kadru, a nad nim widać jezioro, osadę i góry.
+    let dist = (14.1 + high * 2.6) * camZoom, height = (6.3 + high * 1.5) * camZoom, up = 1.7 * camZoom;
+    // Finał: zbliżenie na całą gromadkę. Na szerokim ekranie stoi po lewej (wyniki po prawej), na pionowym u góry (wyniki pod spodem).
+    let side = 0;
+    if (S.state === 'finish') {
+      let f = Math.min(1, S.finishT / 1.8); f = f * f * (3 - 2 * f);
+      const wide = camera.aspect > 1.3;
+      dist -= f * (wide ? 6.2 : 4.5) * camZoom; height -= f * 3.7 * camZoom; up -= f * (wide ? 1.0 : 5.4);
+      if (wide) side = f * 0.3 * camera.aspect * dist * 0.36 * 2;
+    }
+    camPlay.set(look.x + sy * dist + cy * side, look.y + height, look.z + cy * dist - sy * side);
+    lookPlay.set(look.x - sy * 3.5 * camZoom + cy * side, look.y + up, look.z - cy * 3.5 * camZoom - sy * side);
 
     const mt = S.t;
-    camMenu.set(p.x - 3.2 + Math.sin(mt * 0.12) * 1.2, p.y + 2.6 + Math.sin(mt * 0.09) * 0.4, p.z + 7.6);
-    lookMenu.set(p.x - 2.6, p.y + 1.25, p.z - 0.5);
+    // Na ekranie pionowym menu zajmuje górę, więc Tuptuś staje pośrodku, w dolnej połowie kadru.
+    const tall = G.u.clamp((1.25 - camera.aspect) / 0.6, 0, 1);
+    camMenu.set(p.x - 3.2 + 2.6 * tall + Math.sin(mt * 0.12) * (1.2 - 0.5 * tall), p.y + 2.6 + 0.4 * tall + Math.sin(mt * 0.09) * 0.4, p.z + 7.6 + 0.9 * tall);
+    lookMenu.set(p.x - 2.6 * (1 - tall), p.y + 1.25 + 1.35 * tall, p.z - 0.5);
 
     if (S.state === 'intro') {
       // Przelot nad poziomem: od norki z powrotem do Tuptusia, z łagodnym wejściem z kamery menu.
@@ -367,6 +366,20 @@ G.start = async () => {
     else if (G._camOverride) { camera.position.copy(G._camOverride.pos); camera.lookAt(G._camOverride.look); }
   }
 
+  // Gdy blok, pień albo korona drzewa zasłania całego Tuptusia, prześwituje jego miękka sylwetka.
+  const eyeA = new THREE.Vector3(), eyeB = new THREE.Vector3();
+  function updateGhost(dt) {
+    let hid = S.state === 'play';
+    for (const h of [0.4, 1.0]) {
+      if (!hid) break;
+      eyeA.set(player.pos.x, player.pos.y + h, player.pos.z);
+      eyeB.subVectors(camera.position, eyeA).normalize();
+      eyeA.addScaledVector(eyeB, 0.6);
+      hid = G.phys.blocked(eyeA, camera.position);
+    }
+    G.gfx.S.ghost = G.u.damp(G.gfx.S.ghost, hid ? 1 : 0, hid ? 6 : 9, dt);
+  }
+
   // ---------- Pętla ----------
   let last = performance.now();
   // Gdy gra wyraźnie zwalnia, nie zmieniamy grafiki sami – raz podpowiadamy, gdzie ją obniżyć.
@@ -393,12 +406,15 @@ G.start = async () => {
   // najwyższego, który mieści się w budżecie czasu. Odczyt piksela czeka, aż karta graficzna skończy.
   function benchmark() {
     const gl = renderer.getContext(), px = new Uint8Array(4);
-    const BUDGET = 12; // ms na sam obraz, żeby z logiką gry zmieścić się w ~60 klatkach na sekundę
+    // Czas na sam obraz w milisekundach, żeby z logiką gry zmieścić się w ~60 klatkach na sekundę. Telefon rozgrzany
+    // dłuższą grą zwalnia, więc zostawiamy mu zapas: poziom ma być stabilny przez całą rozgrywkę.
+    const BUDGET = G.input.touchMode ? 9 : 12.5;
+    // Dwie klatki naraz, bo odbicie i zacienienie liczą się na przemian.
     const time = () => {
       const t0 = performance.now();
-      composer.render();
+      G.gfx.render(1 / 60, player.pos); G.gfx.render(1 / 60, player.pos);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      return performance.now() - t0;
+      return (performance.now() - t0) / 2;
     };
     S.blend = 1;
     tick(1 / 60); // kamera w pozycji z gry, shadery skompilowane
@@ -432,7 +448,7 @@ G.start = async () => {
     if (J.stop > 0) { J.stop -= dt; sdt = dt * 0.08; }
     J.shake = Math.max(0, J.shake - dt * 1.8);
     J.flash = Math.max(0, J.flash - dt * 2.5);
-    vignette.uniforms.uFlash.value = J.flash;
+    G.gfx.S.flash = J.flash;
 
     if (S.state !== 'paused') {
       S.t += sdt;
@@ -489,27 +505,42 @@ G.start = async () => {
       G.fx.update(sdt);
     }
     updateCamera(dt);
+    updateGhost(dt);
     updateCalm(dt);
     // Pora dnia płynie, gdy gra nie jest zapauzowana (wybór w panelu działa od razu).
     G.daytime.update(dt, camera, S.state !== 'paused');
     if (G.ui.isDayOpen()) { S.daySync = (S.daySync || 0) - dt; if (S.daySync <= 0) { S.daySync = 0.5; G.ui.syncDay(); } }
     // Podczas przelotu cienie i życie świata podążają za kamerą, a nie za Tuptusiem.
-    G.world.update(dt, S.state === 'intro' ? lk : player.pos, camera);
-    composer.render();
+    const focus = S.state === 'intro' ? lk : player.pos;
+    G.fields.focus.copy(focus);
+    G.fields.hold = S.state === 'paused';
+    G.world.update(dt, focus);
+    G.gfx.playerPos.copy(player.rabbit.root.position);
+    G.gfx.render(dt, focus);
+    G.ui.updateSay(S.state === 'paused' ? 0 : sdt, camera);
     G.input.endFrame();
   }
 
   let skip = false;
   try { skip = sessionStorage.getItem('tuptus-skip-menu') === '1'; sessionStorage.removeItem('tuptus-skip-menu'); } catch (e) { /* brak dostępu */ }
   player.frozen = true;
+  // Shadery kompilują się w tle i równolegle, więc ekran ładowania nie zamiera, a w grze nic nie „chrupie”.
+  await step(0.9, 0.97);
+  const tc = performance.now();
+  renderer.setRenderTarget(G.gfx.targets.rtScene);
+  await renderer.compileAsync(scene, camera);
+  await renderer.compileAsync(G.tips.scene, G.tips.camera);
+  await G.gfx.compile();
+  renderer.setRenderTarget(null);
+  G._compileMs = Math.round(performance.now() - tc);
   if (!gfx.rec) {
-    await step(0.9, 0.98); // pierwsze uruchomienie: krótki test wydajności
+    await step(0.97, 0.99); // pierwsze uruchomienie: krótki test wydajności
     try { gfx.rec = benchmark(); } catch (e) { console.error(e); gfx.rec = 'medium'; }
     applyGfx(gfx.rec);
     saveGfx();
   } else {
-    // Pierwsza klatka kompiluje shadery; robimy ją jeszcze za ekranem ładowania, żeby start był płynny.
-    await step(0.9, 0.98);
+    // Pierwsza klatka jeszcze za ekranem ładowania, żeby start był płynny.
+    await step(0.97, 0.99);
     tick(1 / 60);
   }
   // Wysepka kończy się budować: wyskakuje gwiazdka i Tuptuś skacze z radości;
@@ -526,6 +557,9 @@ G.start = async () => {
   G._play = play;
   G._intro = startIntro;
   G._gfx = applyGfx;
+  G._presets = GFX;
+  G._cam = camera;
+  G._scene = scene;
   G._benchmark = benchmark;
   requestAnimationFrame(frame);
 };
