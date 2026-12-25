@@ -112,7 +112,7 @@ G.level = (() => {
     T.crate(6.6, 1, -3.4);
     // Złota marchewka nad wodą za łąką: szybowanie z korony drzewa (albo wysoki skok z wysepki).
     T.gold(21.5, 4.6, -8.6);
-    E.friend('Pusia', 17.5, 4.2, -4, { body: 0xf8f5f0, accent: 0xb9b8c8, iris: 0x4f7fc2, acc: 'bow', line: 'Tuptuś! Jesteś!' });
+    E.friend('Pusia', 17.5, 4.2, -4, { coat: 'pusia', acc: 'bow', line: 'Tuptuś! Jesteś!' });
 
     // ---------- 2. Wysepki nad wodą ----------
     props.lantern(B, 32.1, 1.3, -0.55, 0.3, 1.25);
@@ -132,7 +132,7 @@ G.level = (() => {
     E.arc(29.6, 2.3, -1, 31.3, 2.0, 0.2, 2, 1.0);
     E.star(24.6, 0.45, 3.9);
     E.star(26.2, 0.45, 5.6);
-    E.friend('Bąbel', 27.5, 0.6, 7.2, { body: 0xeeecf3, accent: 0x9a98ad, iris: 0x4f9a5c, acc: 'scarf', line: 'Hurra, ratunek!' });
+    E.friend('Bąbel', 27.5, 0.6, 7.2, { coat: 'babel', acc: 'scarf', line: 'Hurra, ratunek!' });
 
     // ---------- 3. Ruchoma kładka, trampolina i płaskowyż ----------
     E.mover([36, 1.6, 0], [39.2, 1.6, 0], 2.4, 2.4, 4.5);
@@ -175,7 +175,7 @@ G.level = (() => {
     E.star(62.2, 7.1, -2.6);
     E.star(66.5, 7.7, -1.4);
     E.arc(69.4, 7.8, -1.5, 72.8, 7.2, -1.5, 2, 0.4);
-    E.friend('Fasolka', 69.5, 10.6, -4.2, { body: 0xffffff, accent: 0xe8b7c4, pink: 0xf6a2b6, iris: 0x8a62c8, acc: 'flower', line: 'Dziękuję!' });
+    E.friend('Fasolka', 69.5, 10.6, -4.2, { coat: 'fasolka', acc: 'flower', line: 'Dziękuję!' });
     X.soot([[71.8, -4.2], [74.2, -4.2]], 10.2, { speed: 0.9, bob: 0.3 });
     // Złota marchewka nad najwyższą chmurką: wysoki skok z kołyszącej się chmurki.
     T.gold(69.5, 13.4, -4.2);
@@ -184,7 +184,7 @@ G.level = (() => {
     props.block(B, 93, -1, 22, 12, 1.3);
     props.block(B, 84.8, -5.5, 3.6, 3, 5.0);
     E.mover([88.2, 1.32, -5.5], [88.2, 5.0, -5.5], 2.2, 2.2, 7);
-    E.friend('Ciapek', 84.6, 5.0, -5.6, { body: 0xf9f3ea, accent: 0x8f6a52, iris: 0x7a6a2a, acc: 'leaf', line: 'Już się nie boję!' });
+    E.friend('Ciapek', 84.6, 5.0, -5.6, { coat: 'ciapek', acc: 'leaf', line: 'Już się nie boję!' });
     for (const z of [-3.4, -1.6]) {
       props.soilRow(B, 93, 1.3, z, 7.2);
       for (let x = 90; x <= 96.2; x += 0.9) props.carrot(B, x + G.u.rand(-0.1, 0.1), 1.45, z + G.u.rand(-0.12, 0.12), G.u.rand(0.85, 1.1));

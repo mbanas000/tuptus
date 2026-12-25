@@ -395,11 +395,11 @@ G.gfx = (() => {
     // ----- Wygładzanie czasowe z podnoszeniem rozdzielczości -----
     mTAA = fsMat({
       tCur: u(null), tDepth: u(null), tHist: u(null), uR: u(new V4()), uO: u(new V4()), uJ: u(jitter),
-      uRP: u(new M4()), uRPh: u(new M4()), uB: u(new V4()), uBh: u(new V4()), uK: u(new V4(0.1, 1, 0, 0)),
+      uRP: u(new M4()), uRPr: u(new M4()), uRPc: u(new M4()), uRPh: u(new M4()), uIVP: u(new M4()), uHead: u(new V4()), uMid: u(new V4()), uEars: u(new V3()), uB: u(new V4()), uK: u(new V4(0.1, 1, 0, 0)),
     }, `
       uniform sampler2D tCur, tDepth, tHist;
-      uniform vec4 uR, uO, uK, uB, uBh; uniform vec2 uJ;
-      varying vec2 vUv; varying vec4 vA, vAh;
+      uniform vec4 uR, uO, uK, uB, uHead, uMid; uniform vec3 uEars; uniform vec2 uJ; uniform mat4 uRPr, uRPc, uRPh, uIVP;
+      varying vec2 vUv; varying vec4 vA;
       vec3 tm(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
       vec3 enc(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * (c.r - c.b), 0.5 * c.g - 0.25 * (c.r + c.b)); }
       vec3 dec(vec3 c) { float t = c.x - c.z; return vec3(t + c.y, c.x + c.z, t - c.y); }
@@ -436,11 +436,20 @@ G.gfx = (() => {
         vec2 o = vec2(uR.z, uJ.x > 0.0 ? uR.w : -uR.w);
         float bz = min(textureLod(tDepth, t0, 0.0).r, min(textureLod(tDepth, t0 + o, 0.0).r, textureLod(tDepth, t0 - o, 0.0).r));
         // Położenie w poprzedniej klatce: część zależna od piksela liczy się w wierzchołkach, tu dochodzi tylko głębia.
-        vec4 pp = id < 0.35 ? vAh + uBh * bz : vA + uB * bz;
+        vec4 pp = vA + uB * bz;
         vec2 h = pp.xy / pp.w;
+        if (id < 0.35) {
+          // Tuptuś: znamy dokładny ruch zadka, klatki piersiowej i głowy z uszami, więc futro i pyszczek zostają ostre
+          // także wtedy, gdy ciało wygina się w kicu albo królik się rozgląda.
+          vec4 p = vec4(vUv * 2.0 - 1.0, bz * 2.0 - 1.0, 1.0), wp = uIVP * p, pr = uRPr * p, pc = uRPc * p, ph = uRPh * p; wp /= wp.w;
+          vec3 v = wp.xyz - uHead.xyz; v -= uEars * clamp(dot(v, uEars) / dot(uEars, uEars), 0.0, 1.0);
+          h = mix(pr.xy / pr.w, pc.xy / pc.w, smoothstep(-0.27, 0.23, dot(wp, uMid)));
+          h = mix(h, ph.xy / ph.w, smoothstep(1.0, 0.72, length(v) * uHead.w));
+        }
         float a = uK.x * mix(0.35, 1.0, wm);
         // Ruchome przedmioty (poza Tuptusiem, którego ruch znamy) krócej pamiętają historię.
         if (id > 0.35 && id < 0.75) a = max(a, 0.3);
+        if (id < 0.35) a = max(a, uK.w); // Tuptuś w ruchu: świeższy obraz, żeby futro i oczy się nie rozmazywały
         if (max(abs(h.x - 0.5), abs(h.y - 0.5)) > 0.5) a = 1.0;
         a = max(a, uK.z);
         vec3 res = acc;
@@ -449,14 +458,19 @@ G.gfx = (() => {
           // Im bardziej historia odstaje od otoczenia, tym szybciej ustępuje nowej klatce (bez smug za ruchem i cieniami).
           vec3 pad = (hi - lo) * 0.08, cl = clamp(hc, lo - pad, hi + pad), df = abs(hc - cl);
           a = max(a, min((df.x + df.y + df.z) / (hi.x - lo.x + 0.05) * 0.5, 0.9));
+          // Gdzie brakuje historii (szybki ruch, odsłonięte tło), zostaje jedna klatka w niższej rozdzielczości: zamiast
+          // kanciastych pikseli bierzemy płynne przejście między sąsiadami.
+          vec2 f = -d, af = abs(f);
+          vec3 bl = c0 * (1.0 - af.x - af.y) + (f.x > 0.0 ? c1 : c2) * af.x + (f.y > 0.0 ? c3 : c4) * af.y;
+          acc = mix(acc, mix(bl, (c1 + c2 + c3 + c4) * 0.25, 0.22), max(smoothstep(0.2, 0.75, a), id < 0.35 ? uK.w * 3.0 : 0.0));
           res = mix(cl, acc, a);
         }
         float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy + uJ * 97.0, vec2(0.06711056, 0.00583715)))) - 0.5;
         // Alfa: 0 tam, gdzie widać Tuptusia (przyda się przy rysowaniu jego sylwetki za przeszkodą).
         gl_FragColor = vec4(sqrt(clamp(dec(res), 0.0, 1.0)) + dn / 1023.0, step(0.35, id));
       }`, { vertexShader: `
-        uniform mat4 uRP, uRPh; varying vec2 vUv; varying vec4 vA, vAh;
-        void main() { vUv = uv; vec4 p = vec4(position.xy, -1.0, 1.0); vA = uRP * p; vAh = uRPh * p; gl_Position = vec4(position.xy, 0.0, 1.0); }` });
+        uniform mat4 uRP; varying vec2 vUv; varying vec4 vA;
+        void main() { vUv = uv; vA = uRP * vec4(position.xy, -1.0, 1.0); gl_Position = vec4(position.xy, 0.0, 1.0); }` });
 
     // ----- Zacienienie zakamarków (używane w następnej klatce jako ambient occlusion w materiałach) -----
     mAO = fsMat({ tDepth: u(null), uP: u(new V4()), uK: u(new V4()), uN: u(0) }, `
@@ -636,7 +650,9 @@ G.gfx = (() => {
   }
 
   // ---------- Klatka ----------
-  const VP = new M4(), pVP = new M4(), iVP = new M4(), aoVP = new M4(), plPrev = new V3(), plNow = new V3(), plMove = new V3(), mvT = new M4();
+  const VP = new M4(), pVP = new M4(), iVP = new M4(), aoVP = new M4(), mvT = new M4(), mvA = new V3(), mvB = new V3();
+  // Tuptuś: ustawienie zadka, klatki piersiowej i głowy w tej i w poprzedniej klatce (podaje je gra).
+  const hero = { rump: new M4(), chest: new M4(), head: new M4() }, hero0 = { rump: new M4(), chest: new M4(), head: new M4() };
   const TOUV = new M4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 1, 0, 0, 0, 0, 1);
   const hooks = { pre: [] }; // moduły dokładają własne małe przebiegi (światełka, zmarszczki, ugniatanie trawy)
   function render(dt, focus) {
@@ -698,16 +714,20 @@ G.gfx = (() => {
     T.tCur.value = rtScene.texture; T.tDepth.value = depth; T.tHist.value = prev.texture;
     T.uR.value.set(S.w, S.h, 1 / S.w, 1 / S.h); T.uO.value.set(S.ow, S.oh, 1 / S.ow, 1 / S.oh);
     // Macierze „piksel teraz → miejsce w poprzedniej klatce”: osobno dla świata i dla Tuptusia (jego ruch znamy).
-    plNow.copy(api.playerPos);
-    plMove.copy(plNow).sub(plPrev);
-    if (plMove.lengthSq() > 4) plMove.set(0, 0, 0);
-    plPrev.copy(plNow);
+    let move = mvA.setFromMatrixPosition(hero.chest).distanceTo(mvB.setFromMatrixPosition(hero0.chest));
+    if (move > 2) { move = 0; for (const k in hero) hero0[k].copy(hero[k]); } // przeniesienie w inne miejsce
     iVP.copy(VP).invert();
+    T.uIVP.value.copy(iVP);
     T.uRP.value.copy(TOUV).multiply(pVP).multiply(iVP);
-    T.uRPh.value.copy(TOUV).multiply(pVP).multiply(mvT.makeTranslation(-plMove.x, -plMove.y, -plMove.z)).multiply(iVP);
-    for (const [m, b] of [[T.uRP, T.uB], [T.uRPh, T.uBh]]) { const e = m.value.elements; b.value.set(e[8], e[9], e[10], e[11]).multiplyScalar(2); }
+    for (const [k, m] of [['rump', T.uRPr], ['chest', T.uRPc], ['head', T.uRPh]]) { m.value.copy(TOUV).multiply(pVP).multiply(hero0[k]).multiply(mvT.copy(hero[k]).invert()).multiply(iVP); hero0[k].copy(hero[k]); }
+    const he = hero.head.elements, hs = Math.hypot(he[4], he[5], he[6]) || 1;
+    T.uHead.value.set(he[12], he[13], he[14], 1 / (0.42 * hs)); T.uEars.value.set(he[4], he[5], he[6]).multiplyScalar(0.55);
+    // Płaszczyzna w połowie kręgosłupa: po jednej stronie piksele idą za zadkiem, po drugiej za klatką piersiową.
+    mvB.setFromMatrixPosition(hero.rump); const ax = mvA.clone().sub(mvB), al = ax.length() || 1; ax.divideScalar(al * hs); mvB.add(mvA).multiplyScalar(0.5);
+    T.uMid.value.set(ax.x, ax.y, ax.z, -ax.dot(mvB));
+    { const e = T.uRP.value.elements; T.uB.value.set(e[8], e[9], e[10], e[11]).multiplyScalar(2); }
     const up = S.ow / S.w;
-    T.uK.value.set(S.preset.taa, up > 1.05 ? 0.478 : 0.394, S.reset ? 1 : 0, 1.3);
+    T.uK.value.set(S.preset.taa, up > 1.05 ? 0.478 : 0.394, S.reset ? 1 : 0, Math.min(0.14, move * 2));
     pass(mTAA, cur);
     pVP.copy(VP);
     S.reset = false;
@@ -746,7 +766,7 @@ G.gfx = (() => {
   }
 
   const api = {
-    U, LIB, S, SH, DBG, D3D, hooks, RT, fsMat, pass, blend, u, reflMat, reflTex: null, playerPos: new V3(),
+    U, LIB, S, SH, DBG, D3D, hooks, RT, fsMat, pass, blend, u, reflMat, reflTex: null, hero,
     castStatic, castDynamic, setGhost,
     // Coś zmieniło się w nieruchomym świecie (np. pękła skrzynka): odśwież zapamiętane cienie.
     dirtyShadows() { SH.dirty = true; },

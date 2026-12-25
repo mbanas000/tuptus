@@ -383,20 +383,21 @@ G.fx = (() => {
       }
     },
     // Kurz spod łapek: półprzezroczyste obłoczki, które rosną i rzedną.
-    dust(p, n = 2, color = 0xe9dcc4) {
+    // k: wielkość obłoczka; vx, vz: dokąd leci (przy odbiciu do tyłu).
+    dust(p, n = 2, color = 0xe9dcc4, k = 1, vx = 0, vz = 0) {
       for (let i = 0; i < n; i++) {
-        soft.spawn({ pos: V(p.x + R(-0.2, 0.2), p.y + 0.16, p.z + R(-0.2, 0.2)), vel: V(R(-0.6, 0.6), R(0.25, 0.7), R(-0.6, 0.6)),
-          g: 0.15, drag: 2.6, life: R(0.6, 0.95), size: R(0.38, 0.58), alpha: R(0.45, 0.62), color: col(color).offsetHSL(0, 0, R(-0.04, 0.02)) });
+        soft.spawn({ pos: V(p.x + R(-0.2, 0.2), p.y + 0.16 * k, p.z + R(-0.2, 0.2)), vel: V(vx + R(-0.6, 0.6), R(0.25, 0.7) * k, vz + R(-0.6, 0.6)),
+          g: 0.15, drag: 2.6, life: R(0.6, 0.95) * (0.4 + 0.6 * k), size: R(0.38, 0.58) * k, alpha: R(0.45, 0.62) * (0.3 + 0.7 * k), color: col(color).offsetHSL(0, 0, R(-0.04, 0.02)) });
       }
     },
     // Pierścień kurzu przy lądowaniu (na wodzie – mgiełka bryzgów).
-    ring(p, n = 12, color = 0xe9dcc4, speed = 2.4) {
+    ring(p, n = 12, color = 0xe9dcc4, speed = 2.4, k = 1) {
       const m = Math.max(5, Math.round(n * 0.7));
       for (let i = 0; i < m; i++) {
         const a = (i / m) * Math.PI * 2 + R(-0.2, 0.2);
         const s = speed * R(0.7, 1.1);
         soft.spawn({ pos: V(p.x + Math.cos(a) * 0.25, p.y + 0.14, p.z + Math.sin(a) * 0.25), vel: V(Math.cos(a) * s, R(0.15, 0.5), Math.sin(a) * s),
-          g: 0.1, drag: 3.6, life: R(0.55, 0.85), size: R(0.4, 0.62), alpha: R(0.4, 0.58), color: col(color) });
+          g: 0.1, drag: 3.6, life: R(0.55, 0.85) * (0.4 + 0.6 * k), size: R(0.4, 0.62) * k, alpha: R(0.4, 0.58) * (0.3 + 0.7 * k), color: col(color) });
       }
     },
     poof(p, n = 14, color = 0xffffff) {

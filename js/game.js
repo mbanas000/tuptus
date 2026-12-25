@@ -42,10 +42,6 @@ G.start = async () => {
     camera.updateProjectionMatrix();
   };
   fitCamera();
-  window.addEventListener('resize', () => {
-    fitCamera();
-    applyGfx(gfx.level);
-  });
 
   await step(0.6, 0.66); // efekty, obiekty, skarby, stworki
   G.fx.init(scene);
@@ -152,6 +148,7 @@ G.start = async () => {
   G.on('friend', (f) => {
     S.friends++;
     showCounters();
+    player.gladT = 6;
     G.ui.friendFound(f);
     G.ui.toast(`Odnaleziono: ${f.name}! (${S.friends}/${friendsTotal})`, 2800, true);
   });
@@ -159,6 +156,7 @@ G.start = async () => {
   G.on('gold', () => {
     S.golds++;
     showCounters();
+    player.gladT = 6;
     G.ui.setGolds(S.golds, goldsTotal, true);
     G.ui.toast(`Złota marchewka! (${S.golds}/${goldsTotal})`, 2800);
     player.rabbit.setExpr('joy', 1.2);
@@ -197,10 +195,10 @@ G.start = async () => {
     G.ui.hud(true);
     S.state = 'play';
     player.frozen = false;
-    if (player.grounded) { player.vel.y = 8; player.grounded = false; }
+    if (player.grounded) { player.vel.y = 8; player.grounded = false; player.rabbit.jumpKick(); }
     player.rabbit.setExpr('joy', 1);
     G.ui.toast(`Zbierz ${starsTotal} gwiazdek i odnajdź ${friendsTotal} przyjaciół!`, 3400);
-    timedHint = { text: () => `${K.move()}: bieg  ·  ${K.jump()}: skok`, until: 8 };
+    timedHint = { text: () => `${K.move()}: kicanie  ·  ${K.jump()}: skok`, until: 8 };
     showCounters(6);
   }
   function pause(on) {
@@ -215,7 +213,7 @@ G.start = async () => {
     S.state = 'finish';
     S.finishT = 0;
     player.frozen = true;
-    player.rabbit.setExpr('joy');
+    player.rabbit.setExpr('joy', 2);
     G.ui.hint(null);
     L.friends.filter((f) => f.found).forEach((f, i) => f.gather(player.pos, G.camYaw, i));
     L.enemies.forEach((e) => e.g.position.distanceTo(player.pos) < 14 && e.leave());
@@ -231,7 +229,9 @@ G.start = async () => {
   G.ui.init({ play: startIntro, resume: () => pause(false), restart });
   G.ui.setupFriends(L.friends);
   G.tips.init();
-  applyGfx(gfx.level);
+  const refit = () => { fitCamera(); applyGfx(gfx.level); };
+  refit(); // okno mogło zmienić rozmiar w trakcie wczytywania
+  window.addEventListener('resize', refit);
   // Przeglądarki odblokowują dźwięk dopiero po geście użytkownika.
   window.addEventListener('pointerdown', () => G.sfx.init());
   window.addEventListener('keydown', () => G.sfx.init());
@@ -334,10 +334,10 @@ G.start = async () => {
     lookPlay.set(look.x - sy * 3.5 * camZoom + cy * side, look.y + up, look.z - cy * 3.5 * camZoom - sy * side);
 
     const mt = S.t;
-    // Na ekranie pionowym menu zajmuje górę, więc Tuptuś staje pośrodku, w dolnej połowie kadru.
+    // W menu Tuptuś siedzi blisko kamery, po prawej. Na ekranie pionowym menu zajmuje górę, więc staje pośrodku, w dolnej połowie kadru.
     const tall = G.u.clamp((1.25 - camera.aspect) / 0.6, 0, 1);
-    camMenu.set(p.x - 3.2 + 2.6 * tall + Math.sin(mt * 0.12) * (1.2 - 0.5 * tall), p.y + 2.6 + 0.4 * tall + Math.sin(mt * 0.09) * 0.4, p.z + 7.6 + 0.9 * tall);
-    lookMenu.set(p.x - 2.6 * (1 - tall), p.y + 1.25 + 1.35 * tall, p.z - 0.5);
+    camMenu.set(p.x - 2.0 + 1.6 * tall + Math.sin(mt * 0.12) * 0.7, p.y + 1.5 + 0.5 * tall + Math.sin(mt * 0.09) * 0.2, p.z + 4.9 + 0.7 * tall);
+    lookMenu.set(p.x - 1.5 * (1 - tall), p.y + 0.98 + 1.12 * tall, p.z - 0.5);
 
     if (S.state === 'intro') {
       // Przelot nad poziomem: od norki z powrotem do Tuptusia, z łagodnym wejściem z kamery menu.
@@ -458,6 +458,7 @@ G.start = async () => {
         if (S.menuHop <= 0 && player.grounded) {
           S.menuHop = G.u.rand(9, 14);
           player.vel.y = 8.5; player.grounded = false;
+          player.rabbit.jumpKick(); player.rabbit.binky();
           player.rabbit.setExpr('joy', 0.8);
         }
         player.yaw = G.u.angleDamp(player.yaw, -0.3, 3, sdt);
@@ -493,7 +494,7 @@ G.start = async () => {
         S.finishT += dt;
         L.friends.forEach((f, i) => f.found && f.celebrate(S.t, i));
         if (Math.random() < dt * 3) G.fx.confetti(player.pos.clone().add(new THREE.Vector3(G.u.rand(-2, 2), 2.5, G.u.rand(-1, 1))), 12);
-        if (player.grounded && Math.random() < dt * 1.5) { player.vel.y = 7; player.grounded = false; }
+        if (player.grounded && Math.random() < dt * 1.2) { player.vel.y = 7.6; player.grounded = false; player.rabbit.jumpKick(); player.rabbit.setExpr('joy', 0.8); if (Math.random() < 0.6) player.rabbit.binky(); }
         player.yaw = G.u.angleDamp(player.yaw, G.camYaw, 4, dt);
         if (S.finishT > 2.8 && !S.resultsShown) {
           S.resultsShown = true;
@@ -505,6 +506,7 @@ G.start = async () => {
       G.fx.update(sdt);
     }
     updateCamera(dt);
+    player.rabbit.lod(camera.position.distanceTo(player.pos));
     updateGhost(dt);
     updateCalm(dt);
     // Pora dnia płynie, gdy gra nie jest zapauzowana (wybór w panelu działa od razu).
@@ -515,7 +517,10 @@ G.start = async () => {
     G.fields.focus.copy(focus);
     G.fields.hold = S.state === 'paused';
     G.world.update(dt, focus);
-    G.gfx.playerPos.copy(player.rabbit.root.position);
+    // Wygładzanie czasowe musi znać prawdziwy ruch zadka, klatki piersiowej i głowy, razem z każdym kicem i obejrzeniem się.
+    const rb = player.rabbit, hm = G.gfx.hero;
+    rb.headG.updateWorldMatrix(true, false); rb.hip.updateWorldMatrix(false, false);
+    hm.rump.copy(rb.hip.matrixWorld); hm.chest.copy(rb.chest.matrixWorld); hm.head.copy(rb.headG.matrixWorld);
     G.gfx.render(dt, focus);
     G.ui.updateSay(S.state === 'paused' ? 0 : sdt, camera);
     G.input.endFrame();

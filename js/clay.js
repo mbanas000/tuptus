@@ -4,8 +4,6 @@
 // więc cała dekoracja poziomu rysuje się kilkoma poleceniami.
 
 G.PAL = {
-  bunny: 0xfdf0dc, bunnyGray: 0xb98a62, bunnyPink: 0xf5b3c1, eye: 0x1c1a22,
-  bunnyFluff: 0xfff8ee, bunnyNose: 0xf0899f, bunnyPad: 0xf3a5b5, bunnyIris: 0xa8682f,
   grass: 0x7cb83f, grassLight: 0xa3cf55, grassDark: 0x4a8a34,
   leaf: 0x4c9a45, leafLight: 0x7cbb50, leafDark: 0x2f7040, canopy: 0x4f9c45, canopyLight: 0x86c052,
   dirt: 0xa8713f, dirtLight: 0xc79261, dirtDark: 0x74492c, soil: 0x7a4c2f, soilDark: 0x5c3822,

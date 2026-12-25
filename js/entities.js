@@ -431,7 +431,7 @@ G.ent = (() => {
     constructor(name, x, y, z, look) {
       this.name = name;
       this.look = look;
-      this.rabbit = new G.Rabbit({ scale: 0.68, blush: true, ...look });
+      this.rabbit = new G.Rabbit({ scale: 0.72, ...look });
       this.rabbit.root.position.set(x, y, z);
       this.rabbit.root.rotation.y = 0.3;
       this.rabbit.setExpr('sad');
@@ -470,7 +470,7 @@ G.ent = (() => {
           mk.visible = false;
         }
         if (this.called && this.hopT === 0 && Math.random() < dt * 0.6 && d < 9) this.hopT = 0.001;
-        if (r.root.visible) r.update(dt, { mode: this.hopT > 0 ? 'jump' : 'sad', speed: 0, vy: this.hopT > 0 ? 4 : 0, noIdle: true });
+        if (r.root.visible) r.update(dt, { mode: this._air() || 'sad', speed: 0, vy: this._vy(0.35), noIdle: true });
         r.root.position.y = this.fpos.y + this._hop(dt, 0.35);
         if (d < 1.1) this.rescue(followIndex);
         return;
@@ -480,7 +480,7 @@ G.ent = (() => {
         const pos = this.fpos, dx = this.spot.x - pos.x, dz = this.spot.z - pos.z, d = Math.hypot(dx, dz);
         pos.lerp(this.spot, 1 - Math.exp(-4 * dt));
         r.root.rotation.y = G.u.angleDamp(r.root.rotation.y, d > 0.35 ? Math.atan2(dx, dz) : G.camYaw + this.turn, 8, dt);
-        r.update(dt, { mode: this.hopT > 0 ? 'jump' : d > 0.35 ? 'run' : 'idle', speed: d * 4, vy: this.hopT > 0 ? 4 : 0, noIdle: true });
+        r.update(dt, { mode: this._air() || (d > 0.2 ? 'run' : 'idle'), speed: d * 4, vy: this._vy(0.5), noIdle: true });
         r.root.position.set(pos.x, pos.y + this._hop(dt, 0.5), pos.z);
         G.fields.press(pos.x, pos.z, 0.4, 0.8);
         return;
@@ -499,11 +499,12 @@ G.ent = (() => {
         const spd = Math.hypot(vx, vz) / Math.max(dt, 1e-4);
         if (spd > 0.3) r.root.rotation.y = G.u.angleDamp(r.root.rotation.y, Math.atan2(vx, vz), 10, dt);
         const vy = (pos.y - this.prev.y) / Math.max(dt, 1e-4);
-        const mode = p.swim ? 'swim' : Math.abs(vy) > 2.5 || this.hopT > 0 ? (vy > 0 || this.hopT > 0 ? 'jump' : 'fall') : spd > 0.6 ? 'run' : 'idle';
-        r.update(dt, { mode, speed: spd, vy, noIdle: true });
+        const mode = p.swim ? 'swim' : this._air() || (Math.abs(vy) > 2.5 ? (vy > 0 ? 'jump' : 'fall') : spd > 0.6 ? 'run' : 'idle');
+        // Gdy Tuptuś odpoczywa, maluchy też się myją, węszą i drzemią.
+        r.update(dt, { mode, speed: spd, vy: this._vy(0.5) || vy });
         this.prev.copy(pos);
         if (!p.swim) G.fields.press(pos.x, pos.z, 0.4, 0.8);
-      } else r.update(dt, { mode: 'idle', speed: 0, vy: 0, noIdle: true });
+      } else r.update(dt, { mode: 'idle', speed: 0, vy: 0 });
       r.root.position.set(this.fpos.x, this.fpos.y + this._hop(dt, 0.5), this.fpos.z);
     }
     // Wysokość radosnego podskoku (0, gdy nie skacze).
@@ -513,13 +514,18 @@ G.ent = (() => {
       if (this.hopT >= 1) { this.hopT = 0; this.rabbit.squash(0.5); return 0; }
       return Math.sin(this.hopT * Math.PI) * h;
     }
-    cheer() { if (this.hopT === 0) { this.hopT = 0.001; this.rabbit.setExpr('joy'); } }
+    // Tryb i prędkość w pionie podczas podskoku: z nich wynika ułożenie łap.
+    _air() { return this.hopT > 0 ? (this.hopT < 0.5 ? 'jump' : 'fall') : null; }
+    _vy(h) { return this.hopT > 0 ? Math.cos(this.hopT * Math.PI) * h * 17 : 0; }
+    cheer() { if (this.hopT === 0) { this.hopT = 0.001; this.rabbit.setExpr('joy', 1.3); if (Math.random() < 0.5) this.rabbit.binky(); } }
     rescue(index) {
       this.found = true;
       this.index = index;
       this.mark.visible = false;
-      this.rabbit.setExpr('joy');
+      this.rabbit.setExpr('smile');
+      this.rabbit.setExpr('joy', 3);
       this.rabbit.squash(-0.8);
+      this.rabbit.binky();
       this.hopT = 0.001;
       const p = this.rabbit.root.position.clone().add(V(0, 0.7, 0));
       G.fx.hearts(p, 6);
@@ -536,8 +542,7 @@ G.ent = (() => {
       if (Math.abs(y - p.y) < 1.2) { this.spot = V(x, y, z); this.turn = [0.35, -0.35, 0.2, -0.2][i % 4]; }
     }
     celebrate(t, i) {
-      this.rabbit.setExpr('joy');
-      if (this.hopT === 0 && Math.random() < 0.03) this.hopT = 0.001 + i * 0.01;
+      if (this.hopT === 0 && Math.random() < 0.02) { this.hopT = 0.001 + i * 0.01; this.rabbit.setExpr('joy', 0.9); if (Math.random() < 0.6) this.rabbit.binky(); }
     }
   }
 

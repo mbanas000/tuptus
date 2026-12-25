@@ -1,5 +1,5 @@
 'use strict';
-// Sterowanie Tuptusiem: bieg, skok (z coyote time i buforem), szybowanie na uszach,
+// Sterowanie Tuptusiem: kicanie, skok (z coyote time i buforem), szybowanie na uszach,
 // turlanie w kulkę, wysoki skok z przykucnięcia, pływanie, obrażenia i powrót na bezpieczny grunt.
 G.Player = class {
   constructor(scene) {
@@ -19,7 +19,7 @@ G.Player = class {
     this.airT = 0; this.fallT = 0; this.flip = 0; this.mode = 'idle';
     this.hurtT = 0; this.hearts = 3; this.maxHearts = 3; this.respawnT = 0; this.hits = 0;
     this.safe = new THREE.Vector3(); this.safeT = 0;
-    this.frozen = false;
+    this.gladT = 0; // po czymś miłym (przyjaciel, złota marchewka) każdy skok jest przez chwilę radosnym     this.frozen = false;
     this.trail = []; this.trailT = 0;
     this.info = { ground: null, ceil: null, wall: null, groundN: new THREE.Vector3() };
 
@@ -34,12 +34,16 @@ G.Player = class {
     this.shadow.renderOrder = 8;
     this.shadow.layers.set(2);
     scene.add(this.shadow);
-    this.rabbit.onStep = () => {
+    // Każdy kic: przy odbiciu szelest i odrobina kurzu spod tylnych łap, przy lądowaniu miękkie „tup”.
+    this.rabbit.onStep = (kind, k) => {
       if (!this.grounded) return;
-      G.fx.dust(this.pos, 1);
-      if (this.pos.y > 0.8 && Math.random() < 0.18) G.fx.petals(this.pos, 1);
-      G.sfx.play('step');
+      const p = this._foot.set(this.pos.x - Math.sin(this.yaw) * 0.45, this.pos.y, this.pos.z - Math.cos(this.yaw) * 0.45);
+      if (kind === 'push') { G.sfx.play('hop', k); if (k > 0.3) G.fx.dust(p, 3, 0xe9dcc4, 0.45, -this.vel.x * 0.12, -this.vel.z * 0.12); return; }
+      G.sfx.play('tup', k);
+      G.fields.press(this.pos.x, this.pos.z, 0.62, 0.95);
+      if (this.pos.y > 0.8 && Math.random() < 0.16 * k) G.fx.petals(this.pos, 1);
     };
+    this.rabbit.onShake = () => { G.fx.splash(new THREE.Vector3(this.pos.x, this.pos.y + 0.55, this.pos.z), false); G.sfx.play('shake'); };
     this.rabbit.onZzz = () => G.fx.zzz(new THREE.Vector3(this.pos.x, this.pos.y + 1.3, this.pos.z));
     // Każde machnięcie uszami w dół: szum skrzydeł i krótkie „podparcie” w powietrzu.
     this.rabbit.onFlap = () => {
@@ -49,7 +53,7 @@ G.Player = class {
     };
     // Smugi powietrza za koniuszkami uszu.
     this.trails = [new G.fx.EarTrail(scene), new G.fx.EarTrail(scene)];
-    this._tipA = new THREE.Vector3(); this._tipB = new THREE.Vector3();
+    this._tipA = new THREE.Vector3(); this._tipB = new THREE.Vector3(); this._foot = new THREE.Vector3();
   }
 
   spawn(x, y, z) {
@@ -100,6 +104,7 @@ G.Player = class {
     if (!target) return null;
     let a = Math.atan2(target.x - this.pos.x, target.z - this.pos.z) - this.yaw;
     a = Math.atan2(Math.sin(a), Math.cos(a));
+    this.lookP = G.u.clamp(Math.atan2(target.y - this.pos.y - 0.7, Math.hypot(target.x - this.pos.x, target.z - this.pos.z)), -0.6, 0.8);
     return Math.abs(a) > 1.6 ? null : G.u.clamp(a, -0.75, 0.75);
   }
 
@@ -137,11 +142,12 @@ G.Player = class {
     const speedH = Math.hypot(this.vel.x, this.vel.z);
 
     // Platforma ruchoma niesie królika.
-    if (this.grounded && this.groundCol && this.groundCol.moving) this.pos.add(this.groundCol.delta);
+    if (this.grounded && this.groundCol && this.groundCol.moving) { this.pos.add(this.groundCol.delta); this.rabbit.carry(this.groundCol.delta); }
 
     this.jumpBuf = jumpPressed ? 0.13 : Math.max(0, this.jumpBuf - dt);
     this.coyote = this.grounded ? 0.12 : Math.max(0, this.coyote - dt);
     this.hurtT = Math.max(0, this.hurtT - dt);
+    this.gladT = Math.max(0, this.gladT - dt);
 
     // Przykucnięcie i turlanie (ten sam klawisz: w biegu kulka, w miejscu kucanie).
     if (this.grounded && !this.swimming && actPressed) {
@@ -182,12 +188,17 @@ G.Player = class {
       const tx = mv.x * maxSpd, tz = mv.z * maxSpd;
       const dx = tx - this.vel.x, dz = tz - this.vel.z;
       const dl = Math.hypot(dx, dz);
-      const rate = (mv.len > 0.05 ? acc : dec) * dt;
+      // Zwrot w miejscu jest żwawszy niż rozpędzanie: królik odbija się wtedy w przeciwną stronę.
+      const back = this.grounded && mv.len > 0.05 && this.vel.x * mv.x + this.vel.z * mv.z < -0.5 ? 1.5 : 1;
+      const rate = (mv.len > 0.05 ? acc * back : dec) * dt;
       if (dl <= rate || dl < 1e-6) { this.vel.x = tx; this.vel.z = tz; }
       else { this.vel.x += (dx / dl) * rate; this.vel.z += (dz / dl) * rate; }
     }
     const sp2 = Math.hypot(this.vel.x, this.vel.z);
-    if (sp2 > 0.3) this.yaw = u.angleDamp(this.yaw, Math.atan2(this.vel.x, this.vel.z), this.rolling ? 30 : 14, dt);
+    // Tuptuś odwraca się od razu tam, dokąd chce iść gracz, a nie dopiero, gdy ciało nabierze prędkości.
+    const steer = mv.len > 0.15 && !this.rolling && !this.longJump, toYaw = steer ? Math.atan2(mv.x, mv.z) : Math.atan2(this.vel.x, this.vel.z);
+    if (steer || sp2 > 0.3) this.yaw = u.angleDamp(this.yaw, toYaw, this.rolling ? 30 : 13, dt);
+    const turn = steer ? Math.atan2(Math.sin(toYaw - this.yaw), Math.cos(toYaw - this.yaw)) : 0;
 
     // Skoki.
     if (this.jumpBuf > 0) {
@@ -214,7 +225,9 @@ G.Player = class {
           G.sfx.play('jump');
         }
         this.rabbit.jumpKick();
-        G.fx.dust(this.pos, 3);
+        // W rozpędzie co kilka skoków Tuptuś robi „binky”: radosny skręt z wierzgnięciem.
+        if (!this.rollAir && !this.flip && (this.gladT > 0 || (sp2 > 5 && Math.random() < 0.28))) this.rabbit.binky();
+        G.fx.ring(this.pos, 8, 0xe9dcc4, 1.5, 0.5);
         this.grounded = false; this.groundCol = null; this.coyote = 0; this.jumpBuf = 0;
       } else if (!this.grounded && jumpPressed && !this.gliding && this.airT > 0.08 && this.glideT < 1.6) {
         this.gliding = true; this.longJump = false; this.rollAir = false;
@@ -233,6 +246,7 @@ G.Player = class {
     } else {
       let g = this.vel.y < 0 ? 44 : 30;
       if (this.vel.y > 0 && !jumpHeld && !this.noCut) g = 72;
+      else if (jumpHeld && Math.abs(this.vel.y) < 2.4) g *= 0.68; // u szczytu skoku ciało na mgnienie zawisa: łatwiej wycelować lądowanie
       this.vel.y -= g * dt;
       if (this.gliding) {
         this.vel.y = Math.max(this.vel.y, -2.4);
@@ -288,7 +302,7 @@ G.Player = class {
       const impact = -prevVy;
       if (impact > 4) {
         this.rabbit.squash(Math.min(1, impact / 16));
-        G.fx.ring(this.pos, Math.min(16, 4 + Math.floor(impact)));
+        G.fx.ring(this.pos, Math.min(14, 3 + Math.floor(impact * 0.45))); // zwykłe lądowanie: odrobina kurzu, mocne: cały pierścień
         G.fields.press(this.pos.x, this.pos.z, 0.6 + Math.min(0.9, impact * 0.05), 0.85);
         G.sfx.play('land');
       }
@@ -347,13 +361,14 @@ G.Player = class {
     if (this.swimming) mode = 'swim';
     else if (this.rolling || this.rollAir) mode = 'roll';
     else if (this.crouching) mode = 'crouch';
-    else if (!this.grounded && this.airT > 0.06) mode = this.gliding ? 'glide' : this.vel.y > 0 ? 'jump' : 'fall';
+    else if (!this.grounded && (this.airT > 0.06 || this.vel.y > 2)) mode = this.gliding ? 'glide' : this.vel.y > 0 ? 'jump' : 'fall';
     else mode = spd > 0.6 ? 'run' : 'idle';
     this.mode = mode;
     if (this.flip > 0) { this.flip += dt / 0.62; if (this.flip >= 1) this.flip = 0; }
+    const gy = Math.max(G.phys.groundBelow(this.pos.x, this.pos.z, this.pos.y + 0.1), G.WATER_Y), h = this.pos.y - gy;
     this.rabbit.root.position.copy(this.pos);
     this.rabbit.root.rotation.y = this.yaw;
-    this.rabbit.update(dt, { mode, speed: spd, vy: this.vel.y, charged, flip: this.flip, look: this._lookAt() });
+    this.rabbit.update(dt, { mode, speed: spd, go: mv.len > 0.05, vy: this.grounded ? 0 : this.vel.y, charged, flip: this.flip, look: this._lookAt(), lookP: this.lookP, turn, height: Math.max(0, h) });
     this.rabbit.root.visible = this.hurtT > 0 ? Math.floor(this.hurtT * 14) % 2 === 0 : true;
     // Smugi za uszami tylko podczas szybowania (najmocniejsze przy ruchu w dół).
     if (mode === 'glide') {
@@ -366,18 +381,18 @@ G.Player = class {
     for (const tr of this.trails) tr.update(dt);
 
     // Cień pod postacią: kluczowy dla oceny odległości w 3D.
-    const gy = Math.max(G.phys.groundBelow(this.pos.x, this.pos.z, this.pos.y + 0.1), G.WATER_Y);
-    const h = this.pos.y - gy;
+    const up = h + this.rabbit.lift;
     this.shadow.visible = !this.swimming && this.respawnT <= 0;
     this.shadow.position.set(this.pos.x, gy + 0.03, this.pos.z);
-    this.shadow.scale.setScalar(Math.max(0.4, 1 - h * 0.07));
-    this.shadow.material.uniforms.uK.value = 0.62 * Math.max(0.4, 1 - h * 0.05);
+    this.shadow.scale.setScalar(Math.max(0.4, 1 - h * 0.07 - this.rabbit.lift * 0.4));
+    this.shadow.material.uniforms.uK.value = 0.62 * Math.max(0.4, 1 - h * 0.05 - this.rabbit.lift * 0.7);
     // Trawa kładzie się pod łapkami, a woda faluje podczas pływania.
     if (this.swimming) {
       if (spd > 0.6 || Math.random() < dt * 2) G.fields.drop(this.pos.x, this.pos.z, 0.34, -0.03 - Math.min(0.05, spd * 0.012));
     } else if (h < 0.35) {
+      // Między kicami trawa zdąży się podnieść, a przy każdym lądowaniu znów się kładzie.
       const r = this.rolling ? 0.62 : 0.5;
-      G.fields.press(this.pos.x, this.pos.z, r, 1 - h * 2, this.vel.x * 0.06, this.vel.z * 0.06);
+      G.fields.press(this.pos.x, this.pos.z, r, Math.max(0, 1 - up * 2), this.vel.x * 0.06, this.vel.z * 0.06);
     }
   }
 };

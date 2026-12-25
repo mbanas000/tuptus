@@ -73,7 +73,10 @@ G.sfx = (() => {
     longjump() { tone(320, 0.22, { to: 640, vol: 0.14, type: 'triangle' }); noise(0.2, { freq: 600, to: 1800, filter: 'bandpass', vol: 0.06 }); },
     flap() { noise(0.16, { freq: 1300, filter: 'bandpass', q: 2, vol: 0.07 }); },
     land() { noise(0.09, { freq: 500, vol: 0.18 }); tone(150, 0.09, { to: 90, vol: 0.12 }); },
-    step() { noise(0.035, { freq: 1400, vol: 0.035 }); },
+    // Kicanie: cichy szelest trawy przy odbiciu i miękkie, niskie „tup” przy lądowaniu; za każdym razem odrobinę inne.
+    hop(k = 1) { noise(0.07, { freq: 1500 + Math.random() * 500, to: 700, filter: 'bandpass', q: 0.7, attack: 0.02, vol: 0.012 + 0.016 * k }); },
+    tup(k = 1) { const r = 0.93 + Math.random() * 0.14; tone(118 * r, 0.075, { to: 62, attack: 0.005, vol: 0.03 + 0.05 * k }); noise(0.05, { freq: 420 * r, attack: 0.008, vol: 0.02 + 0.025 * k }); },
+    shake() { noise(0.5, { freq: 700, to: 2400, filter: 'bandpass', q: 0.8, attack: 0.08, vol: 0.05 }); },
     star() {
       const now = performance.now();
       starCombo = now - lastStar < 1400 ? Math.min(starCombo + 1, 12) : 0;

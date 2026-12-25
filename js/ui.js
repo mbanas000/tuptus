@@ -110,17 +110,17 @@ G.ui = (() => {
     setupFriends(friends) {
       const box = $('hud-friends');
       box.innerHTML = '';
-      const hex = (c) => `#${new THREE.Color(c).getHexString()}`;
+
       friends.forEach((f) => {
-        const body = hex(f.look.body ?? G.PAL.bunny), ear = hex(f.look.accent ?? G.PAL.bunnyGray);
+        const [fur, ear, inner, mask] = G.COATS[f.look.coat].ui, nose = `#${new THREE.Color(G.COATS[f.look.coat].nose).getHexString()}`;
         const el = document.createElement('div');
         el.className = 'fbunny';
         el.title = f.name;
-        el.innerHTML = `<svg viewBox="0 0 24 24"><ellipse cx="8.2" cy="6.5" rx="2.4" ry="5.2" fill="${ear}"/><ellipse cx="15.8" cy="6.5" rx="2.4" ry="5.2" fill="${ear}"/>
-          <ellipse cx="8.2" cy="7" rx="1.1" ry="3.6" fill="#f5b3c1"/><ellipse cx="15.8" cy="7" rx="1.1" ry="3.6" fill="#f5b3c1"/>
-          <circle cx="12" cy="15" r="7.2" fill="${body}"/><circle cx="9.3" cy="14.6" r="1.05" fill="#2b2633"/><circle cx="14.7" cy="14.6" r="1.05" fill="#2b2633"/>
-          <path d="M10.6 17.1q1.4 1.2 2.8 0" stroke="#2b2633" stroke-width="0.9" fill="none" stroke-linecap="round"/>
-          <circle cx="7.4" cy="17" r="1.1" fill="#f7a9b8" opacity="0.8"/><circle cx="16.6" cy="17" r="1.1" fill="#f7a9b8" opacity="0.8"/></svg>`;
+        el.innerHTML = `<svg viewBox="0 0 24 24"><g transform="rotate(-14 8.6 8)"><ellipse cx="8.3" cy="6.4" rx="2.7" ry="4.7" fill="${ear}"/><ellipse cx="8.5" cy="6.9" rx="1.3" ry="3.3" fill="${inner}"/></g>
+          <g transform="rotate(14 15.4 8)"><ellipse cx="15.7" cy="6.4" rx="2.7" ry="4.7" fill="${ear}"/><ellipse cx="15.5" cy="6.9" rx="1.3" ry="3.3" fill="${inner}"/></g>
+          <ellipse cx="12" cy="15.2" rx="8" ry="7" fill="${fur}"/><ellipse cx="12" cy="17" rx="3.4" ry="3.7" fill="${mask}" opacity="0.75"/>
+          <circle cx="7.7" cy="14.2" r="1.35" fill="#231d26"/><circle cx="16.3" cy="14.2" r="1.35" fill="#231d26"/><circle cx="8.1" cy="13.7" r="0.45" fill="#fff"/><circle cx="16.7" cy="13.7" r="0.45" fill="#fff"/>
+          <ellipse cx="12" cy="16.1" rx="1.35" ry="0.85" fill="${nose}"/><path d="M12 16.9v0.9M10.7 18.3q0.7 0.6 1.3-0.4q0.6 1 1.3 0.4" stroke="#231d26" stroke-width="0.6" fill="none" stroke-linecap="round"/></svg>`;
         f.hudEl = el;
         box.appendChild(el);
       });

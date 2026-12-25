@@ -14,8 +14,8 @@ G.tips = (() => {
   const CARDS = {
     highjump: { title: 'Wysoki skok', keys: () => (touch() ? `Stój, przytrzymaj ${A()} i przesuń kciuk na ${J()}` : `${A()} w miejscu, potem ${J()}`), dur: 2.8 },
     glide: { title: 'Szybowanie na uszach', keys: () => `W powietrzu naciśnij i trzymaj ${J()}`, dur: 3.2 },
-    roll: { title: 'Turlanie się w kulkę', keys: () => `${A()} w biegu`, dur: 2.7 },
-    longjump: { title: 'Daleki skok', keys: () => (touch() ? `W biegu ${A()}, potem przesuń kciuk na ${J()}` : `Turlaj się (${A()}) i skocz ${J()}`), dur: 3.0 },
+    roll: { title: 'Turlanie się w kulkę', keys: () => `${A()} podczas kicania`, dur: 2.7 },
+    longjump: { title: 'Daleki skok', keys: () => (touch() ? `W rozpędzie ${A()}, potem przesuń kciuk na ${J()}` : `Turlaj się (${A()}) i skocz ${J()}`), dur: 3.0 },
     smash: { title: 'Rozbijanie dzbanków', keys: () => `Skocz na dzbanek ${J()} albo wtocz się w niego`, dur: 2.6 },
     qblock: { title: 'Bloki „?”', keys: () => `Uderz głową od spodu ${J()}`, dur: 2.5 },
   };

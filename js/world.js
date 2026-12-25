@@ -20,7 +20,7 @@ G.world = (() => {
         ${G.gfx.LIB}
         uniform vec3 uTop, uMid, uHor, uDisc, uCloudLit, uCloudShade; uniform vec4 uSkyP;
         varying vec3 vD;
-        float cum(vec2 q) { vec4 a = textureLod(uNoise, q, 0.0), b = textureLod(uNoise, q * 3.1 + 0.37, 0.0); return a.b * 0.62 + b.b * 0.3 + a.r * 0.26; }
+        float cum(vec2 q) { vec4 a = textureLod(uNoise, q, 0.0), b = textureLod(uNoise, q * vec2(3.0, 3.1) + 0.37, 0.0); return a.b * 0.62 + b.b * 0.3 + a.r * 0.26; }
         void main() {
           vec3 d = normalize(vD); float h = d.y, s = max(dot(d, uVisSun), 0.0);
           vec3 c = mix(uHor, uMid, smoothstep(-0.02, 0.2, h)); c = mix(c, uTop, smoothstep(0.12, 0.62, h));
@@ -45,7 +45,7 @@ G.world = (() => {
           c = mix(c, uCloudLit * (0.75 + 0.5 * pow(s, 4.0)), ci * hi * 0.42 * uSkyP.x);
           // Kłębiaste chmury nad horyzontem: jaśniejsze od strony słońca, chłodne od spodu.
           float az = atan(d.x, -d.z);
-          vec2 q = vec2(az * 0.42 + uSkyP.w * 0.35, h * 1.12);
+          vec2 q = vec2(az * 0.4774648 + uSkyP.w * 0.35, h * 1.12); // równo 3 powtórzenia szumu na pełne koło, więc bez szwu
           float base = smoothstep(0.02, 0.1, h) * smoothstep(0.44, 0.13, h), n = cum(q), dn = n + base * 0.42 - 0.98 + uSkyP.x * 0.12;
           float a = smoothstep(0.0, 0.16, dn);
           if (a > 0.002) {
